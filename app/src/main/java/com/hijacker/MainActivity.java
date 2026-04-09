@@ -30,6 +30,7 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.graphics.drawable.Drawable;
@@ -106,10 +107,8 @@ public class MainActivity extends AppCompatActivity{
 
     static boolean isNetHunterScriptsBootkaliPath(String path){
         if(path == null) return false;
-        for(String dir : NETHUNTER_SCRIPTS_DIRS){
-            if(path.startsWith(dir)) return true;
-        }
-        return false;
+        return path.contains("/com.offsec.nethunter/scripts/")
+                || path.contains("/com.offsec.nethunter/files/scripts/");
     }
     static final int BUFFER_SIZE = 1048576;
     static final int AIREPLAY_DEAUTH = 1, AIREPLAY_WEP = 2;
@@ -189,10 +188,13 @@ public class MainActivity extends AppCompatActivity{
 
     static final String NOTIFICATION_CHANNEL_ID = "hijacker_main";
 
+    /** Application context for package-manager lookups (e.g. NetHunter {@code dataDir}). */
+    static Context appContext;
     WatchdogTask watchdogTask;
     @Override
     protected void onCreate(Bundle savedInstanceState){
         super.onCreate(savedInstanceState);
+        appContext = getApplicationContext();
         Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler(){
             @Override
             public void uncaughtException(Thread thread, Throwable throwable){
@@ -1506,11 +1508,16 @@ public class MainActivity extends AppCompatActivity{
     }
     static String getLastLine(BufferedReader out, String end){
         //Returns the last line printed in out BEFORE end. If no other line is present, end is returned.
-        String lastline=null, buffer = null;
+        String lastline = null, buffer = null;
         try{
-            while(buffer==null) buffer = out.readLine();
+            while(buffer == null){
+                buffer = out.readLine();
+                if(buffer == null){
+                    return lastline;
+                }
+            }
             lastline = buffer;
-            while(!end.equals(buffer) && buffer!=null){
+            while(!end.equals(buffer) && buffer != null){
                 lastline = buffer;
                 buffer = out.readLine();
             }
@@ -1520,24 +1527,38 @@ public class MainActivity extends AppCompatActivity{
     }
 
     /**
-     * Whether {@code su} sees {@code absPath} with {@code test -e}. Use for NetHunter scripts:
-     * {@link RootFile} relies on {@code busybox ls -l} parsing, which often breaks (toybox vs busybox,
-     * argument order, symlink/target layouts) even when the file is present.
+     * Whether root sees {@code absPath} with {@code [ -e ]} on a short-lived pooled shell.
+     * Interactive {@code su} is started with {@code -mm} (mount-master) in {@link Shell} so the view of
+     * {@code /data/data/…} matches {@code adb shell su} (see {@code README.md} in this repo).
      */
     static boolean rootShellPathExists(String absPath){
         if(absPath == null || absPath.isEmpty() || absPath.charAt(0) != '/'){
             return false;
         }
         String q = absPath.replace("'", "'\"'\"'");
-        String end = "ENDOFEXISTS" + System.currentTimeMillis();
+        String end = "ENDOFEXISTS" + System.nanoTime();
         Shell sh = getFreeShell();
-        sh.run("[ -e '" + q + "' ] && echo Y || echo N; echo " + end);
-        String line = getLastLine(sh.getShell_out(), end);
-        sh.done();
-        return "Y".equals(line);
+        try{
+            sh.run("if [ -e '" + q + "' ]; then echo Y; else echo N; fi; echo " + end);
+            BufferedReader r = sh.getShell_out();
+            String line;
+            while((line = r.readLine()) != null){
+                if(end.equals(line)){
+                    break;
+                }
+                if("Y".equals(line.trim())){
+                    return true;
+                }
+            }
+        }catch(IOException e){
+            Log.e("HIJACKER/chroot", "rootShellPathExists: " + absPath, e);
+        }finally{
+            sh.done();
+        }
+        return false;
     }
 
-    /** Bootkali / PATH probe: shell test first, then {@link RootFile} (may throw on odd {@code ls} output). */
+    /** Bootkali / PATH probe: {@code [ -e ]} first, then {@link RootFile} (busybox {@code ls}) if parsing works. */
     static boolean chrootBootkaliPathExists(String path){
         if(rootShellPathExists(path)){
             return true;
@@ -1589,19 +1610,48 @@ public class MainActivity extends AppCompatActivity{
         }
         return str + text;
     }
+    /** NetHunter install root from the system (e.g. {@code /data/user/0/com.offsec.nethunter}); no root required. */
+    private static String nethunterAppDataDir(){
+        if(appContext == null) return null;
+        try{
+            ApplicationInfo ai = appContext.getPackageManager().getApplicationInfo("com.offsec.nethunter", 0);
+            return ai.dataDir;
+        }catch(PackageManager.NameNotFoundException e){
+            return null;
+        }
+    }
+
     static int checkChroot(){
         bootkali_init_bin = "bootkali_init";
         boolean bin = false, dir;
+        final String nhPmDir = nethunterAppDataDir();
+
+        // Prefer PM-reported data dir (correct user profile) before fixed paths.
+        if(nhPmDir != null){
+            outerPm:
+            for(String sub : new String[]{ "/scripts/", "/files/scripts/" }){
+                for(String script : NETHUNTER_BOOTKALI_NAMES){
+                    String candidate = nhPmDir + sub + script;
+                    if(chrootBootkaliPathExists(candidate)){
+                        bin = true;
+                        bootkali_init_bin = candidate;
+                        break outerPm;
+                    }
+                }
+            }
+        }
 
         // NetHunter bootkali_* — probe all known script root dirs before PATH.
-        outer:
-        for(String nhDir : NETHUNTER_SCRIPTS_DIRS){
-            for(String script : NETHUNTER_BOOTKALI_NAMES){
-                String candidate = nhDir + script;
-                if(chrootBootkaliPathExists(candidate)){
-                    bin = true;
-                    bootkali_init_bin = candidate;
-                    break outer;
+        if(!bin){
+            outer:
+            for(String nhDir : NETHUNTER_SCRIPTS_DIRS){
+                for(String script : NETHUNTER_BOOTKALI_NAMES){
+                    String candidate = nhDir + script;
+                    if(chrootBootkaliPathExists(candidate)){
+                        bin = true;
+                        bootkali_init_bin = candidate;
+                        break outer;
+                    }
                 }
             }
         }
@@ -1626,10 +1676,16 @@ public class MainActivity extends AppCompatActivity{
 
         dir = new RootFile(chroot_dir).exists() && new RootFile(chroot_dir + "/bin/bash").exists();
 
-        if(bin && dir) return CHROOT_FOUND;
-        else if(!bin && !dir) return CHROOT_BOTH_MISSING;
-        else if(dir) return CHROOT_BIN_MISSING;
-        else return CHROOT_DIR_MISSING;
+        int ret;
+        if(bin && dir) ret = CHROOT_FOUND;
+        else if(!bin && !dir) ret = CHROOT_BOTH_MISSING;
+        else if(dir) ret = CHROOT_BIN_MISSING;
+        else ret = CHROOT_DIR_MISSING;
+
+        Log.i("HIJACKER/chroot", "checkChroot ret=" + ret + " dir=" + dir + " bin=" + bin
+                + " chroot_dir=" + chroot_dir + " bootkali_init_bin=" + bootkali_init_bin);
+
+        return ret;
     }
     static void checkForUpdate(final Activity activity, final boolean showMessages){
         //Can be called from any thread, blocks until the job is finished

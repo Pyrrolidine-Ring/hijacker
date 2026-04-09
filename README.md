@@ -54,6 +54,18 @@ Make sure:
 When you run Hijacker for the first time, you will be asked whether you want to install the nexmon firmware or go to home screen. If you have installed your firmware or use an external adapter, you can just go to the home screen. Otherwise, click 'Install Nexmon' and follow the instructions. Keep in mind that, on some devices, changing files in /system might trigger an Android security feature and your system partition will be restored when you reboot.
 After installing the firmware you will land on the home screen and airodump will start. Make sure you have enabled your WiFi and it's in monitor mode.
 
+## NetHunter chroot / Reaver (this fork)
+
+Reaver can run tools inside the Kali NetHunter chroot via NetHunter’s `bootkali_*` wrappers under `com.offsec.nethunter`.
+
+**Mount namespace (`su -mm`).** On many Android 10+ setups (Magisk / KernelSU), a normal app-invoked `su` inherits a **per-app mount namespace**. In that view, **`/data/data/com.offsec.nethunter/...` may not exist** even though `adb shell su` and `ls` show the scripts, while paths such as **`/data/local/nhsystem/...`** still look fine. Hijacker then incorrectly reports that `bootkali_init` is missing.
+
+**Fix (implemented here):** interactive root shells and one-shot `su -c` commands use **`su -mm`** (mount-master) where possible, with fallback to plain `su`. Optional: in Magisk, set Hijacker’s superuser mount namespace to **Global** for the same effect.
+
+**Paths.** Chroot detection prefers **`ApplicationInfo.dataDir`** from `com.offsec.nethunter` (declared in the manifest under `<queries>`), then the usual `/data/data/.../scripts/` locations, then `bootkali_init` on root’s `PATH`.
+
+If chroot checks fail only in-app, capture: `adb logcat -s HIJACKER/chroot:I`.
+
 ## Troubleshooting
 This app is designed and tested for ARM devices. All the binaries included are compiled for that architecture and will not work on anything else. You can check by going to settings: if you have the option to install nexmon, then you are on the correct architecture, otherwise you will have to install all the tools manually (busybox, aircrack-ng suite, mdk3, reaver, wireless tools, libfakeioctl.so library) and set the 'Prefix' option for the tools to preload the library they need.
 

@@ -50,13 +50,22 @@ class Shell{
     Shell(){
         total++;
         try{
-            ProcessBuilder temp = new ProcessBuilder("su");
+            ProcessBuilder temp = new ProcessBuilder("su", "-mm");
             temp.redirectErrorStream(true);
             shell = temp.start();
             shell_in = new PrintWriter(shell.getOutputStream());
             shell_out = new BufferedReader(new InputStreamReader(shell.getInputStream()));
         }catch(IOException e){
-            Log.e("HIJACKER/Shell", "Error opening shell");
+            try{
+                Log.w("HIJACKER/Shell", "su -mm open failed, using plain su");
+                ProcessBuilder temp = new ProcessBuilder("su");
+                temp.redirectErrorStream(true);
+                shell = temp.start();
+                shell_in = new PrintWriter(shell.getOutputStream());
+                shell_out = new BufferedReader(new InputStreamReader(shell.getInputStream()));
+            }catch(IOException e2){
+                Log.e("HIJACKER/Shell", "Error opening shell");
+            }
         }
         if(debug) Log.d("HIJACKER/Shell", "New shell: total=" + total + " free:" + free.size());
         if(free.size()>5) exitAll();
@@ -98,12 +107,20 @@ class Shell{
     }
 
     /**
-     * Run a single shell one-liner as root. Never use {@code Runtime.exec("su -c " + command)} —
-     * the single-string overload splits on spaces, so only {@code LD_PRELOAD=...} becomes the {@code -c}
-     * argument and the real binary never runs (and {@code sh} may wrongly preload the .so).
+     * One-shot root command. Prefer {@code su -mm -c} (Magisk / KernelSU mount-master) so
+     * {@code /data/data/...} matches {@code adb shell su}; never use {@code Runtime.exec("su -c " + cmd)}
+     * (single-string form splits on spaces). Falls back to plain {@code su -c} if {@code -mm} cannot start.
      */
     static Process execSuC(String shellCommand) throws IOException{
-        return Runtime.getRuntime().exec(new String[]{ "su", "-c", shellCommand });
+        try{
+            ProcessBuilder pb = new ProcessBuilder("su", "-mm", "-c", shellCommand);
+            pb.redirectErrorStream(true);
+            return pb.start();
+        }catch(IOException e){
+            ProcessBuilder pb = new ProcessBuilder("su", "-c", shellCommand);
+            pb.redirectErrorStream(true);
+            return pb.start();
+        }
     }
     static void exitAll(){
         total -= free.size();
