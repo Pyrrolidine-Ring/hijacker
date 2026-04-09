@@ -66,6 +66,8 @@ Reaver can run tools inside the Kali NetHunter chroot via NetHunter’s `bootkal
 
 If chroot checks fail only in-app, capture: `adb logcat -s HIJACKER/chroot:I`.
 
+**Airodump shows no networks despite monitor mode:** the app reads **merged stdout** from `su -mm -c` (stderr is redirected into stdout). Older code read only `getErrorStream()`, which is empty after that merge — always use the process **input** stream for airodump-ng output.
+
 ## Troubleshooting
 This app is designed and tested for ARM devices. All the binaries included are compiled for that architecture and will not work on anything else. You can check by going to settings: if you have the option to install nexmon, then you are on the correct architecture, otherwise you will have to install all the tools manually (busybox, aircrack-ng suite, mdk3, reaver, wireless tools, libfakeioctl.so library) and set the 'Prefix' option for the tools to preload the library they need.
 

@@ -185,7 +185,8 @@ class Airodump{
                     int mode = channel==0 ? 0 : 1;
                     Process process = execSuC(final_cmd);
                     last_action = System.currentTimeMillis();
-                    BufferedReader in = new BufferedReader(new InputStreamReader(process.getErrorStream()));
+                    // execSuC merges stderr into stdout; airodump-ng writes the live UI to stderr.
+                    BufferedReader in = new BufferedReader(new InputStreamReader(process.getInputStream()));
                     String buffer;
                     while(Airodump.isRunning() && (buffer = in.readLine())!=null){
                         main(buffer, mode);
