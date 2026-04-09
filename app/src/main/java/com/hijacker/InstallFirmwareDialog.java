@@ -24,9 +24,9 @@ import android.content.Context;
 import android.content.DialogInterface;
 import android.net.wifi.WifiManager;
 import android.os.Bundle;
-import android.support.design.widget.Snackbar;
-import android.support.v4.view.GravityCompat;
-import android.support.v7.app.AlertDialog;
+import com.google.android.material.snackbar.Snackbar;
+import androidx.core.view.GravityCompat;
+import androidx.appcompat.app.AlertDialog;
 import android.util.Log;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
@@ -94,7 +94,7 @@ public class InstallFirmwareDialog extends DialogFragment {
         });
 
         //Adjust directories
-        if(!(new File("/su").exists())){
+        if(!RootEnvironment.hasTypicalSuBinary()){
             utilView.setText("/system/xbin");
         }
         backup_cb.setChecked(!(new File(firm_backup_file).exists()));

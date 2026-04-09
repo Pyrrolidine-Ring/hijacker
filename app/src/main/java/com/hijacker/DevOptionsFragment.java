@@ -29,7 +29,8 @@ import java.io.PrintWriter;
 
 import static com.hijacker.AP.getAPByMac;
 import static com.hijacker.MainActivity.FRAGMENT_SETTINGS;
-import static com.hijacker.MainActivity.NETHUNTER_BOOTKALI_BASH;
+import static com.hijacker.MainActivity.isNetHunterScriptsBootkaliPath;
+import static com.hijacker.Shell.execSuC;
 import static com.hijacker.MainActivity.bootkali_init_bin;
 import static com.hijacker.MainActivity.refreshDrawer;
 import static com.hijacker.MainActivity.currentFragment;
@@ -53,12 +54,11 @@ public class DevOptionsFragment extends PreferenceFragment{
             @Override
             public boolean onPreferenceClick(Preference preference) {
                 try {
-                    if(bootkali_init_bin.equals(NETHUNTER_BOOTKALI_BASH)){
-                        //Not in nethunter, need to initialize the chroot environment
-                        Log.d("TESTESTEST", "Initializing chroot environment");
-                        Runtime.getRuntime().exec("su -c " + bootkali_init_bin);       //Make sure kali has booted
+                    if(isNetHunterScriptsBootkaliPath(bootkali_init_bin)){
+                        Log.d("TESTESTEST", "Initializing chroot environment (NetHunter bootkali script)");
+                        execSuC(bootkali_init_bin);
                     }else{
-                        Log.d("TESTESTEST", "No need to initialize chroot environment");
+                        Log.d("TESTESTEST", "No NetHunter bootkali script path; skipping init exec");
                     }
 
                     String cmd = "su -c chroot " + MainActivity.chroot_dir + " /bin/bash -c \"" + get_chroot_env(getActivity()) + "echo asd; echo asd; if [[ -r /dev/urandom ]]; then echo Success; else echo Fail; fi; \"; exit";

@@ -17,7 +17,7 @@ package com.hijacker;
     along with this program.  If not, see <http://www.gnu.org/licenses/>
  */
 
-import android.support.annotation.NonNull;
+import androidx.annotation.NonNull;
 import android.util.Log;
 
 import java.io.BufferedReader;
@@ -35,7 +35,7 @@ import static com.hijacker.MainActivity.debug;
 import static com.hijacker.MainActivity.mFragmentManager;
 import static com.hijacker.MainActivity.iface;
 import static com.hijacker.MainActivity.mdk3bf_dir;
-import static com.hijacker.MainActivity.prefix;
+import static com.hijacker.MainActivity.prefixForExec;
 import static com.hijacker.MainActivity.reaver_dir;
 
 class CustomAction{
@@ -71,7 +71,7 @@ class CustomAction{
 
     void run(Shell shell, @NonNull Device dev){
         shell.run("export IFACE=\"" + iface + '\"');
-        shell.run("export PREFIX=\"" + prefix + '\"');
+        shell.run("export PREFIX=\"" + prefixForExec() + '\"');
         shell.run("export AIRODUMP_DIR=\"" + airodump_dir + '\"');
         shell.run("export AIREPLAY_DIR=\"" + aireplay_dir + '\"');
         shell.run("export MDK3_DIR=\"" + mdk3bf_dir + '\"');

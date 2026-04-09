@@ -22,7 +22,7 @@ import android.app.DialogFragment;
 import android.app.FragmentManager;
 import android.content.DialogInterface;
 import android.os.Bundle;
-import android.support.v7.app.AlertDialog;
+import androidx.appcompat.app.AlertDialog;
 import android.util.Log;
 import android.view.View;
 import android.widget.ImageView;
@@ -44,7 +44,7 @@ import static com.hijacker.MainActivity.iface;
 import static com.hijacker.MainActivity.last_action;
 import static com.hijacker.MainActivity.mdk3bf_dir;
 import static com.hijacker.MainActivity.notif_on;
-import static com.hijacker.MainActivity.prefix;
+import static com.hijacker.MainActivity.prefixForExec;
 import static com.hijacker.MainActivity.airodump_dir;
 import static com.hijacker.MainActivity.aireplay_dir;
 import static com.hijacker.MainActivity.reaver_dir;
@@ -54,6 +54,7 @@ import static com.hijacker.MainActivity.load;
 import static com.hijacker.MainActivity.runInHandler;
 import static com.hijacker.MainActivity.status;
 import static com.hijacker.MainActivity.stop;
+import static com.hijacker.Shell.execSuC;
 import static com.hijacker.Shell.runOne;
 
 public class TestDialog extends DialogFragment {
@@ -67,10 +68,14 @@ public class TestDialog extends DialogFragment {
         public void run(){
             final boolean results[] = {false, false, false, false, false};
             final String cmdMonMode = enable_monMode;
-            final String cmdAirodump = "su -c " + prefix + " " + airodump_dir + " " + iface;
-            final String cmdAireplay = "su -c " + prefix + " " + aireplay_dir + " --deauth 0 -a 11:22:33:44:55:66 " + iface;
-            final String cmdMdk = "su -c " + prefix + " " + mdk3bf_dir + " " + iface + " b -m";
-            final String cmdReaver = "su -c " + prefix + " " + reaver_dir + " -i " + iface + " -b 00:11:22:33:44:55 -c 2";
+            final String innerAirodump = prefixForExec() + " " + airodump_dir + " " + iface;
+            final String innerAireplay = prefixForExec() + " " + aireplay_dir + " --deauth 0 -a 11:22:33:44:55:66 " + iface;
+            final String innerMdk = prefixForExec() + " " + mdk3bf_dir + " " + iface + " b -m";
+            final String innerReaver = prefixForExec() + " " + reaver_dir + " -i " + iface + " -b 00:11:22:33:44:55 -c 2";
+            final String cmdAirodump = "su -c " + innerAirodump;
+            final String cmdAireplay = "su -c " + innerAireplay;
+            final String cmdMdk = "su -c " + innerMdk;
+            final String cmdReaver = "su -c " + innerReaver;
             try{
                 stop(PROCESS_AIRODUMP);
                 stop(PROCESS_AIREPLAY);
@@ -99,7 +104,7 @@ public class TestDialog extends DialogFragment {
 
                 //Airodump
                 Log.d("HIJACKER/test_thread", cmdAirodump);
-                Runtime.getRuntime().exec(cmdAirodump);
+                execSuC(innerAirodump);
                 Thread.sleep(TEST_WAIT);
 
                 if(getPIDs(PROCESS_AIRODUMP).size()==0) thread.interrupt();
@@ -121,7 +126,7 @@ public class TestDialog extends DialogFragment {
 
                 //Aireplay
                 Log.d("HIJACKER/test_thread", cmdAireplay);
-                Runtime.getRuntime().exec(cmdAireplay);
+                execSuC(innerAireplay);
                 Thread.sleep(TEST_WAIT);
 
                 if(getPIDs(PROCESS_AIREPLAY).size()==0) results[1] = false;
@@ -143,7 +148,7 @@ public class TestDialog extends DialogFragment {
 
                 //MDK
                 Log.d("HIJACKER/test_thread", cmdMdk);
-                Runtime.getRuntime().exec(cmdMdk);
+                execSuC(innerMdk);
                 Thread.sleep(TEST_WAIT);
 
                 if(getPIDs(PROCESS_MDK_BF).size()==0) results[2] = false;
@@ -165,7 +170,7 @@ public class TestDialog extends DialogFragment {
 
                 //Reaver
                 Log.d("HIJACKER/test_thread", cmdReaver);
-                Runtime.getRuntime().exec(cmdReaver);
+                execSuC(innerReaver);
                 Thread.sleep(TEST_WAIT);
 
                 if(getPIDs(PROCESS_REAVER).size()==0) results[3] = false;

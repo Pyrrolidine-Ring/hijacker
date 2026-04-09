@@ -1,0 +1,5 @@
+# Copy to local.properties and set an absolute path (Gradle requires absolute sdk.dir).
+# This repo can use the minimal SDK under .android-sdk/ — install with:
+#   bash scripts/install-minimal-sdk.sh
+#
+sdk.dir=/absolute/path/to/hijacker-linkle/.android-sdk

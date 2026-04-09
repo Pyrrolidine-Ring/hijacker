@@ -23,7 +23,7 @@ import android.app.Activity;
 import android.app.Fragment;
 import android.os.AsyncTask;
 import android.os.Bundle;
-import android.support.design.widget.Snackbar;
+import com.google.android.material.snackbar.Snackbar;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
@@ -51,12 +51,13 @@ import static com.hijacker.MainActivity.CHROOT_BIN_MISSING;
 import static com.hijacker.MainActivity.CHROOT_DIR_MISSING;
 import static com.hijacker.MainActivity.CHROOT_FOUND;
 import static com.hijacker.MainActivity.FRAGMENT_REAVER;
-import static com.hijacker.MainActivity.NETHUNTER_BOOTKALI_BASH;
 import static com.hijacker.MainActivity.PROCESS_AIRODUMP;
 import static com.hijacker.MainActivity.PROCESS_REAVER;
 import static com.hijacker.MainActivity.background;
 import static com.hijacker.MainActivity.bootkali_init_bin;
+import static com.hijacker.MainActivity.isNetHunterScriptsBootkaliPath;
 import static com.hijacker.MainActivity.checkChroot;
+import static com.hijacker.Shell.execSuC;
 import static com.hijacker.MainActivity.cont_on_fail;
 import static com.hijacker.MainActivity.currentFragment;
 import static com.hijacker.MainActivity.custom_chroot_cmd;
@@ -65,7 +66,7 @@ import static com.hijacker.MainActivity.iface;
 import static com.hijacker.MainActivity.last_action;
 import static com.hijacker.MainActivity.mFragmentManager;
 import static com.hijacker.MainActivity.monstart;
-import static com.hijacker.MainActivity.prefix;
+import static com.hijacker.MainActivity.prefixForExec;
 import static com.hijacker.MainActivity.progress;
 import static com.hijacker.MainActivity.reaver_dir;
 import static com.hijacker.MainActivity.refreshDrawer;
@@ -367,9 +368,9 @@ public class ReaverFragment extends Fragment{
                 String cmd;
                 if(pixieDust){
                     publishProgress(getString(R.string.chroot_warning));
-                    if(bootkali_init_bin.equals(NETHUNTER_BOOTKALI_BASH)){
-                        //Not in nethunter, need to initialize the chroot environment
-                        Runtime.getRuntime().exec("su -c " + bootkali_init_bin);       //Make sure kali has booted
+                    if(isNetHunterScriptsBootkaliPath(bootkali_init_bin)){
+                        // NetHunter script paths need an explicit boot before chroot reaver
+                        execSuC(bootkali_init_bin);
                     }
                     args += " -K 1";
                     cmd = "chroot " + MainActivity.chroot_dir + " /bin/bash -c \'" + get_chroot_env(getActivity()) + "reaver " + args + "\'";
@@ -382,9 +383,9 @@ public class ReaverFragment extends Fragment{
                     in.print(cmd + "\nexit\n");
                     in.flush();
                 }else{
-                    cmd = "su -c " + prefix + " " + reaver_dir + " " + args;
-                    publishProgress("Running: " + cmd);
-                    Process dc = Runtime.getRuntime().exec(cmd);
+                    cmd = prefixForExec() + " " + reaver_dir + " " + args;
+                    publishProgress("Running: su -c " + cmd);
+                    Process dc = execSuC(cmd);
                     out = new BufferedReader(new InputStreamReader(dc.getInputStream()));
                 }
                 if(debug) Log.d("HIJACKER/ReaverFragment", cmd);

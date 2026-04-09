@@ -17,7 +17,7 @@ package com.hijacker;
     along with this program.  If not, see <http://www.gnu.org/licenses/>
  */
 
-import android.support.design.widget.Snackbar;
+import com.google.android.material.snackbar.Snackbar;
 import android.util.Log;
 
 import java.io.BufferedReader;
@@ -37,13 +37,14 @@ import static com.hijacker.MainActivity.getLastLine;
 import static com.hijacker.MainActivity.iface;
 import static com.hijacker.MainActivity.last_action;
 import static com.hijacker.MainActivity.notification;
-import static com.hijacker.MainActivity.prefix;
+import static com.hijacker.MainActivity.prefixForExec;
 import static com.hijacker.MainActivity.refreshState;
 import static com.hijacker.MainActivity.rootView;
 import static com.hijacker.MainActivity.runInHandler;
 import static com.hijacker.MainActivity.menu;
 import static com.hijacker.MainActivity.stopWPA;
 import static com.hijacker.ST.getSTByMac;
+import static com.hijacker.Shell.execSuC;
 import static com.hijacker.Shell.getFreeShell;
 import static com.hijacker.Shell.runOne;
 
@@ -159,7 +160,7 @@ class Airodump{
         start();
     }
     static void start(){
-        String cmd = "su -c " + prefix + " " + airodump_dir + " --update 1 --berlin 1 ";
+        String cmd = prefixForExec() + " " + airodump_dir + " --update 1 --berlin 1 ";
 
         if(forWPA) cmd += "-w " + cap_dir + "/handshake ";
         else if(forWEP) cmd += "--ivs -w " + cap_dir + "/wep_ivs ";
@@ -179,10 +180,10 @@ class Airodump{
         new Thread(new Runnable(){
             @Override
             public void run(){
-                if(debug) Log.d("HIJACKER/Airodump.start", final_cmd);
+                if(debug) Log.d("HIJACKER/Airodump.start", "su -c " + final_cmd);
                 try{
                     int mode = channel==0 ? 0 : 1;
-                    Process process = Runtime.getRuntime().exec(final_cmd);
+                    Process process = execSuC(final_cmd);
                     last_action = System.currentTimeMillis();
                     BufferedReader in = new BufferedReader(new InputStreamReader(process.getErrorStream()));
                     String buffer;

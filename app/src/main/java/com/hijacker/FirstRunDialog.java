@@ -22,8 +22,8 @@ import android.app.DialogFragment;
 import android.app.FragmentManager;
 import android.content.DialogInterface;
 import android.os.Bundle;
-import android.support.v4.view.GravityCompat;
-import android.support.v7.app.AlertDialog;
+import androidx.core.view.GravityCompat;
+import androidx.appcompat.app.AlertDialog;
 
 import static com.hijacker.MainActivity.arch;
 import static com.hijacker.MainActivity.mDrawerLayout;

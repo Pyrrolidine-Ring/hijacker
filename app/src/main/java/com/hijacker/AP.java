@@ -57,7 +57,7 @@ import static com.hijacker.MainActivity.getFixed;
 import static com.hijacker.MainActivity.iface;
 import static com.hijacker.MainActivity.isolate;
 import static com.hijacker.MainActivity.mFragmentManager;
-import static com.hijacker.MainActivity.prefix;
+import static com.hijacker.MainActivity.prefixForExec;
 import static com.hijacker.MainActivity.progress;
 import static com.hijacker.MainActivity.runInHandler;
 import static com.hijacker.MainActivity.sort;
@@ -396,7 +396,7 @@ class AP extends Device{
                                         break;
                                     case 2:
                                         //Copy disconnect command
-                                        String str2 = prefix + " " + aireplay_dir + " --deauth 0 -a " + AP.this.mac + " " + iface;
+                                        String str2 = prefixForExec() + " " + aireplay_dir + " --deauth 0 -a " + AP.this.mac + " " + iface;
                                         copy(str2, v);
                                         break;
                                     case 3:
@@ -418,8 +418,8 @@ class AP extends Device{
                                     case 5:
                                         //copy crack command
                                         String str;
-                                        if(AP.this.sec==WEP) str = prefix + " " + airodump_dir + " --channel " + AP.this.ch + " --bssid " + AP.this.mac + " --ivs -w " + cap_dir + "/wep_ivs " + iface;
-                                        else str = prefix + " " + airodump_dir + " --channel " + AP.this.ch + " --bssid " + AP.this.mac + " -w " + cap_dir + "/handshake " + iface;
+                                        if(AP.this.sec==WEP) str = prefixForExec() + " " + airodump_dir + " --channel " + AP.this.ch + " --bssid " + AP.this.mac + " --ivs -w " + cap_dir + "/wep_ivs " + iface;
+                                        else str = prefixForExec() + " " + airodump_dir + " --channel " + AP.this.ch + " --bssid " + AP.this.mac + " -w " + cap_dir + "/handshake " + iface;
 
                                         copy(str, v);
                                         break;

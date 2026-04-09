@@ -23,7 +23,7 @@ import android.app.Fragment;
 import android.os.AsyncTask;
 import android.os.Bundle;
 import android.os.Environment;
-import android.support.design.widget.Snackbar;
+import com.google.android.material.snackbar.Snackbar;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
@@ -54,9 +54,11 @@ import static com.hijacker.MainActivity.currentFragment;
 import static com.hijacker.MainActivity.debug;
 import static com.hijacker.MainActivity.getLastLine;
 import static com.hijacker.MainActivity.path;
+import static com.hijacker.MainActivity.prefixForExec;
 import static com.hijacker.MainActivity.progress;
 import static com.hijacker.MainActivity.refreshDrawer;
 import static com.hijacker.MainActivity.stop;
+import static com.hijacker.Shell.execSuC;
 
 public class CrackFragment extends Fragment{
     static final int WPA=2, WEP=1;
@@ -294,7 +296,7 @@ public class CrackFragment extends Fragment{
                     break;
             }
             //Create command
-            cmd = "su -c " + aircrack_dir + " " + capfile + " -l " + path + "/aircrack-out.txt -a " + mode;
+            cmd = prefixForExec() + " " + aircrack_dir + " " + capfile + " -l " + path + "/aircrack-out.txt -a " + mode;
             if(wordlist!=null) cmd += " -w " + wordlist;
             if(mode==WEP){
                 cmd += " -n ";
@@ -340,7 +342,7 @@ public class CrackFragment extends Fragment{
         protected Boolean doInBackground(Void... params){
             try{
                 //Run aircrack and wait to either finish or be cancelled
-                Process dc = Runtime.getRuntime().exec(cmd);
+                Process dc = execSuC(cmd);
                 BufferedReader out = new BufferedReader(new InputStreamReader(dc.getInputStream()));
                 while(!isCancelled() && out.readLine()!=null){
                     Thread.sleep(100);

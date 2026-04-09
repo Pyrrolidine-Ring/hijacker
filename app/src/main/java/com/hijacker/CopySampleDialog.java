@@ -22,7 +22,7 @@ import android.app.DialogFragment;
 import android.app.FragmentManager;
 import android.content.DialogInterface;
 import android.os.Bundle;
-import android.support.v7.app.AlertDialog;
+import androidx.appcompat.app.AlertDialog;
 
 import static com.hijacker.MainActivity.aircrack_dir;
 import static com.hijacker.MainActivity.aireplay_dir;
@@ -33,7 +33,7 @@ import static com.hijacker.MainActivity.copy;
 import static com.hijacker.MainActivity.iface;
 import static com.hijacker.MainActivity.background;
 import static com.hijacker.MainActivity.mdk3bf_dir;
-import static com.hijacker.MainActivity.prefix;
+import static com.hijacker.MainActivity.prefixForExec;
 import static com.hijacker.MainActivity.reaver_dir;
 import static com.hijacker.ReaverFragment.get_chroot_env;
 
@@ -55,16 +55,16 @@ public class CopySampleDialog extends DialogFragment {
                         copy(aircrack_dir + " " + cap_dir + "/wpa.cap-01.cap", getView());
                         break;
                     case 1:
-                        copy(prefix + " " + airodump_dir + " " + iface, getView());
+                        copy(prefixForExec() + " " + airodump_dir + " " + iface, getView());
                         break;
                     case 2:
-                        copy(prefix + " " + aireplay_dir + " --ignore-negative-one --deauth 0 -a 00:11:22:33:44:55 -c 01:23:45:67:89:0a " + iface, getView());
+                        copy(prefixForExec() + " " + aireplay_dir + " --ignore-negative-one --deauth 0 -a 00:11:22:33:44:55 -c 01:23:45:67:89:0a " + iface, getView());
                         break;
                     case 3:
-                        copy(prefix + " " + mdk3bf_dir + " " + iface + " b -m", getView());
+                        copy(prefixForExec() + " " + mdk3bf_dir + " " + iface + " b -m", getView());
                         break;
                     case 4:
-                        copy(prefix + " " + reaver_dir + " -i " + iface + " -vv -b 00:11:22:33:44:55 --channel 6 -L -E -S", getView());
+                        copy(prefixForExec() + " " + reaver_dir + " -i " + iface + " -vv -b 00:11:22:33:44:55 --channel 6 -L -E -S", getView());
                         break;
                     case 5:
                         copy("chroot " + chroot_dir + " /bin/bash -c \'" + get_chroot_env(getActivity()) + "reaver -i " + iface + " -vv -b 00:11:22:33:44:55 --channel 6 -L -E -S\'", getView());

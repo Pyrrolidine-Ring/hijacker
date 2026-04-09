@@ -20,6 +20,7 @@ package com.hijacker;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.NotificationChannel;
 import android.app.FragmentManager;
 import android.app.FragmentTransaction;
 import android.app.NotificationManager;
@@ -42,15 +43,15 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.preference.PreferenceManager;
-import android.support.annotation.NonNull;
-import android.support.design.widget.Snackbar;
-import android.support.v4.app.ActivityCompat;
-import android.support.v4.app.NotificationCompat;
-import android.support.v4.content.ContextCompat;
-import android.support.v4.widget.DrawerLayout;
-import android.support.v7.app.ActionBar;
-import android.support.v7.app.AppCompatActivity;
-import android.support.v7.widget.Toolbar;
+import androidx.annotation.NonNull;
+import com.google.android.material.snackbar.Snackbar;
+import androidx.core.app.ActivityCompat;
+import androidx.core.app.NotificationCompat;
+import androidx.core.content.ContextCompat;
+import androidx.drawerlayout.widget.DrawerLayout;
+import androidx.appcompat.app.ActionBar;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.Toolbar;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.Menu;
@@ -65,11 +66,6 @@ import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
-
-import com.google.android.gms.appindexing.Action;
-import com.google.android.gms.appindexing.AppIndex;
-import com.google.android.gms.appindexing.Thing;
-import com.google.android.gms.common.api.GoogleApiClient;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -92,11 +88,29 @@ import static com.hijacker.Device.trimMac;
 import static com.hijacker.IsolatedFragment.is_ap;
 import static com.hijacker.MDKFragment.ados;
 import static com.hijacker.MDKFragment.bf;
+import static com.hijacker.Shell.execSuC;
 import static com.hijacker.Shell.getFreeShell;
 import static com.hijacker.Shell.runOne;
 
 public class MainActivity extends AppCompatActivity{
-    static final String NETHUNTER_BOOTKALI_BASH = "/data/data/com.offsec.nethunter/files/scripts/bootkali_bash";
+    /**
+     * NetHunter script directories (not on root's default PATH). Newer builds use {@code .../scripts/};
+     * older used {@code .../files/scripts/}.
+     */
+    static final String[] NETHUNTER_SCRIPTS_DIRS = {
+            "/data/data/com.offsec.nethunter/scripts/",
+            "/data/data/com.offsec.nethunter/files/scripts/",
+    };
+    /** Try most specific names first; some NH builds expose only {@code bootkali}. */
+    static final String[] NETHUNTER_BOOTKALI_NAMES = { "bootkali_init", "bootkali_bash", "bootkali" };
+
+    static boolean isNetHunterScriptsBootkaliPath(String path){
+        if(path == null) return false;
+        for(String dir : NETHUNTER_SCRIPTS_DIRS){
+            if(path.startsWith(dir)) return true;
+        }
+        return false;
+    }
     static final int BUFFER_SIZE = 1048576;
     static final int AIREPLAY_DEAUTH = 1, AIREPLAY_WEP = 2;
     static final int FRAGMENT_AIRODUMP = 0, FRAGMENT_MDK = 1, FRAGMENT_CRACK = 2,
@@ -155,11 +169,26 @@ public class MainActivity extends AppCompatActivity{
     //Preferences - Defaults are in strings.xml
     static String iface, prefix, airodump_dir, aireplay_dir, aircrack_dir, mdk3bf_dir, mdk3dos_dir, reaver_dir, cap_dir, chroot_dir,
             enable_monMode, disable_monMode, custom_chroot_cmd;
+
+    /**
+     * Prefix to use when building {@code su -c} / {@link Shell#execSuC} tool commands.
+     * Wrap {@code LD_PRELOAD=...} with {@code env} so Magisk's 64-bit {@code sh} does not try to
+     * load a 32-bit {@code libfakeioctl.so} (linker fatal on aarch64).
+     */
+    static String prefixForExec(){
+        if(prefix == null || prefix.trim().isEmpty()) return "";
+        String p = prefix.trim();
+        if(p.startsWith("LD_PRELOAD=") && !p.startsWith("env ")){
+            return "env " + p;
+        }
+        return p;
+    }
     static int deauthWait;
     static boolean show_notif, show_details, airOnStartup, debug, delete_extra,
             monstart, always_cap, cont_on_fail, watchdog, target_deauth, enable_on_airodump, update_on_startup;
 
-    private GoogleApiClient client;
+    static final String NOTIFICATION_CHANNEL_ID = "hijacker_main";
+
     WatchdogTask watchdogTask;
     @Override
     protected void onCreate(Bundle savedInstanceState){
@@ -193,9 +222,6 @@ public class MainActivity extends AppCompatActivity{
         setContentView(R.layout.activity_main);
         setSupportActionBar((Toolbar) findViewById(R.id.my_toolbar));
 
-        //Google AppIndex
-        client = new GoogleApiClient.Builder(MainActivity.this).addApi(AppIndex.API).build();
-
         new SetupTask().executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
     }
     private class SetupTask extends AsyncTask<Void, String, Boolean>{
@@ -207,8 +233,8 @@ public class MainActivity extends AppCompatActivity{
             if(!pref.getBoolean("disclaimerAccepted", false)){
                 //First start
                 new DisclaimerDialog().show(getFragmentManager(), "Disclaimer");
-                //Check for SuperSU
-                if(!new File("/su").exists()){
+                // Warn if no typical su layout (SuperSU / Magisk / stock su)
+                if(!RootEnvironment.hasTypicalSuBinary()){
                     ErrorDialog dialog = new ErrorDialog();
                     dialog.setTitle(getString(R.string.su_notfound_title));
                     dialog.setMessage(getString(R.string.su_notfound));
@@ -300,7 +326,19 @@ public class MainActivity extends AppCompatActivity{
             //Initialize paths
             publishProgress(getString(R.string.init_files));
             path = getFilesDir().getAbsolutePath();
-            data_path = Environment.getExternalStorageDirectory() + "/Hijacker";
+            File legacyHijacker = new File(Environment.getExternalStorageDirectory(), "Hijacker");
+            File scopedHijacker;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                File ext = getExternalFilesDir(null);
+                scopedHijacker = ext != null ? new File(ext, "Hijacker") : new File(path, "Hijacker");
+                if (legacyHijacker.exists() && legacyHijacker.isDirectory() && !scopedHijacker.exists()) {
+                    data_path = legacyHijacker.getAbsolutePath();
+                } else {
+                    data_path = scopedHijacker.getAbsolutePath();
+                }
+            } else {
+                data_path = legacyHijacker.getAbsolutePath();
+            }
             actions_path = data_path + "/actions";
             firm_backup_file = data_path + "/fw_bcmdhd.orig.bin";
             manufDBFile = path + "/manuf.db";
@@ -330,22 +368,31 @@ public class MainActivity extends AppCompatActivity{
             Intent stop_intent = new Intent(MainActivity.this, StopReceiver.class);
             Intent notificationIntent = new Intent(MainActivity.this, MainActivity.class);
             notificationIntent.setFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
-            PendingIntent click_intent = PendingIntent.getActivity(MainActivity.this, 0, notificationIntent, 0);
+            int piFlags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+            PendingIntent click_intent = PendingIntent.getActivity(MainActivity.this, 0, notificationIntent, piFlags);
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel channel = new NotificationChannel(
+                        NOTIFICATION_CHANNEL_ID,
+                        getString(R.string.notification_title),
+                        NotificationManager.IMPORTANCE_LOW);
+                mNotificationManager.createNotificationChannel(channel);
+            }
 
             //Create 'running' notification
-            notif = new NotificationCompat.Builder(MainActivity.this);
+            notif = new NotificationCompat.Builder(MainActivity.this, NOTIFICATION_CHANNEL_ID);
             notif.setContentTitle(getString(R.string.notification_title));
             notif.setContentText(" ");
             notif.setSmallIcon(R.drawable.ic_notification);
             if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.M){
                 notif.setColor(getColor(R.color.colorAccent));
             }
-            notif.setDeleteIntent(PendingIntent.getBroadcast(MainActivity.this.getApplicationContext(), 0, cancel_intent, 0));
-            notif.addAction(R.drawable.stop_drawable, getString(R.string.stop_attacks), PendingIntent.getBroadcast(MainActivity.this.getApplicationContext(), 0, stop_intent, 0));
+            notif.setDeleteIntent(PendingIntent.getBroadcast(MainActivity.this.getApplicationContext(), 0, cancel_intent, piFlags));
+            notif.addAction(R.drawable.stop_drawable, getString(R.string.stop_attacks), PendingIntent.getBroadcast(MainActivity.this.getApplicationContext(), 0, stop_intent, piFlags));
             notif.setContentIntent(click_intent);
 
             //Create 'error' notification (used by watchdog)
-            error_notif = new NotificationCompat.Builder(MainActivity.this);
+            error_notif = new NotificationCompat.Builder(MainActivity.this, NOTIFICATION_CHANNEL_ID);
             error_notif.setSmallIcon(R.drawable.ic_notification);
             if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.M){
                 error_notif.setColor(getColor(android.R.color.holo_red_dark));
@@ -354,7 +401,7 @@ public class MainActivity extends AppCompatActivity{
             error_notif.setVibrate(new long[]{500, 500});
 
             //Create 'handshake captured' notification (used by wpa_thread)
-            handshake_notif = new NotificationCompat.Builder(MainActivity.this);
+            handshake_notif = new NotificationCompat.Builder(MainActivity.this, NOTIFICATION_CHANNEL_ID);
             handshake_notif.setContentTitle(getString(R.string.handshake_captured));
             if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.M){
                 handshake_notif.setColor(getColor(android.R.color.holo_green_dark));
@@ -670,7 +717,9 @@ public class MainActivity extends AppCompatActivity{
                 }
             }
 
-            if(ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.READ_EXTERNAL_STORAGE)==PackageManager.PERMISSION_GRANTED){
+            boolean storageReadable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                    || ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.READ_EXTERNAL_STORAGE)==PackageManager.PERMISSION_GRANTED;
+            if(storageReadable){
                 //Load custom actions
                 publishProgress(getString(R.string.loading_custom_actions));
                 CustomAction.load();
@@ -682,14 +731,19 @@ public class MainActivity extends AppCompatActivity{
 
             //Checking permissions
             publishProgress(getString(R.string.checking_permissions));
-            ActivityCompat.requestPermissions(MainActivity.this, new String[]{
-                    Manifest.permission.CHANGE_WIFI_STATE,
-                    Manifest.permission.ACCESS_WIFI_STATE,
-                    Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                    Manifest.permission.READ_EXTERNAL_STORAGE,
-                    Manifest.permission.ACCESS_NETWORK_STATE,
-                    Manifest.permission.INTERNET
-            }, 0);
+            ArrayList<String> permList = new ArrayList<>();
+            permList.add(Manifest.permission.CHANGE_WIFI_STATE);
+            permList.add(Manifest.permission.ACCESS_WIFI_STATE);
+            permList.add(Manifest.permission.ACCESS_NETWORK_STATE);
+            permList.add(Manifest.permission.INTERNET);
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                permList.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+                permList.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                permList.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+            ActivityCompat.requestPermissions(MainActivity.this, permList.toArray(new String[0]), 0);
 
             //Check for updates
             if(update_on_startup){
@@ -793,9 +847,9 @@ public class MainActivity extends AppCompatActivity{
 
     public static void _startAireplay(final String str){
         try{
-            String cmd = "su -c " + prefix + " " + aireplay_dir + " -D --ignore-negative-one " + str + " " + iface;
-            if(debug) Log.d("HIJACKER/_startAireplay", cmd);
-            Runtime.getRuntime().exec(cmd);
+            String cmd = prefixForExec() + " " + aireplay_dir + " -D --ignore-negative-one " + str + " " + iface;
+            if(debug) Log.d("HIJACKER/_startAireplay", "su -c " + cmd);
+            execSuC(cmd);
             last_action = System.currentTimeMillis();
         }catch(IOException e){ Log.e("HIJACKER/Exception", "Caught Exception in _startAireplay() start block: " + e.toString()); }
         runInHandler(new Runnable(){
@@ -828,10 +882,10 @@ public class MainActivity extends AppCompatActivity{
     //There are 2 mdk3 binaries with different names, so the app can stop each one separately
     public static void startBeaconFlooding(String str){
         try{
-            String cmd = "su -c " + prefix + " " + mdk3bf_dir + " " + iface + " b -m ";
+            String cmd = prefixForExec() + " " + mdk3bf_dir + " " + iface + " b -m ";
             if(str!=null) cmd += str;
-            if(debug) Log.d("HIJACKER/MDK3", cmd);
-            Runtime.getRuntime().exec(cmd);
+            if(debug) Log.d("HIJACKER/MDK3", "su -c " + cmd);
+            execSuC(cmd);
         }catch(IOException e){ Log.e("HIJACKER/startBF", e.toString()); }
         last_action = System.currentTimeMillis();
         bf = true;
@@ -846,10 +900,10 @@ public class MainActivity extends AppCompatActivity{
     }
     public static void startAdos(String str){
         try{
-            String cmd = "su -c " + prefix + " " + mdk3dos_dir + " " + iface + " a -m";
+            String cmd = prefixForExec() + " " + mdk3dos_dir + " " + iface + " a -m";
             cmd += str==null ? "" : " -i " + str;
-            if(debug) Log.d("HIJACKER/MDK3", cmd);
-            Runtime.getRuntime().exec(cmd);
+            if(debug) Log.d("HIJACKER/MDK3", "su -c " + cmd);
+            execSuC(cmd);
         }catch(IOException e){ Log.e("HIJACKER/startAdos", e.toString()); }
         last_action = System.currentTimeMillis();
         ados = true;
@@ -1125,13 +1179,11 @@ public class MainActivity extends AppCompatActivity{
     @Override
     protected void onStop(){
         super.onStop();
-        AppIndex.AppIndexApi.end(client, getIndexApiAction());
         background = true;
         if(show_notif){
             notif_on = true;
             notification();
         }
-        client.disconnect();
     }
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event){
@@ -1161,8 +1213,14 @@ public class MainActivity extends AppCompatActivity{
     @Override
     public void onRequestPermissionsResult(int requestCode, @NonNull String permissions[], @NonNull int[] grantResults) {
         if(requestCode==0){
-            //The one and only request this app sends
-            if (grantResults.length > 0 && grantResults[2]==PackageManager.PERMISSION_GRANTED) {
+            boolean storageOk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q;
+            for (int i = 0; i < permissions.length; i++) {
+                if (Manifest.permission.READ_EXTERNAL_STORAGE.equals(permissions[i])) {
+                    storageOk = grantResults[i] == PackageManager.PERMISSION_GRANTED;
+                    break;
+                }
+            }
+            if (storageOk) {
                 CustomAction.load();
                 loadAliases();
             }
@@ -1174,17 +1232,9 @@ public class MainActivity extends AppCompatActivity{
         //No call for super(), avoid IllegalStateException on FragmentManagerImpl.checkStateLoss.
     }
 
-    // See https://g.co/AppIndexing/AndroidStudio for more information.
     @Override
     public void onStart(){
         super.onStart();
-        client.connect();
-        AppIndex.AppIndexApi.start(client, getIndexApiAction());
-    }
-    public Action getIndexApiAction(){
-        Thing object = new Thing.Builder().setName("Hijacker")
-                .setUrl(Uri.parse("https://github.com/chrisk44/Hijacker")).build();
-        return new Action.Builder(Action.TYPE_VIEW).setObject(object).setActionStatus(Action.STATUS_TYPE_COMPLETED).build();
     }
 
     private class DrawerItemClickListener implements ListView.OnItemClickListener {
@@ -1468,6 +1518,37 @@ public class MainActivity extends AppCompatActivity{
 
         return lastline;
     }
+
+    /**
+     * Whether {@code su} sees {@code absPath} with {@code test -e}. Use for NetHunter scripts:
+     * {@link RootFile} relies on {@code busybox ls -l} parsing, which often breaks (toybox vs busybox,
+     * argument order, symlink/target layouts) even when the file is present.
+     */
+    static boolean rootShellPathExists(String absPath){
+        if(absPath == null || absPath.isEmpty() || absPath.charAt(0) != '/'){
+            return false;
+        }
+        String q = absPath.replace("'", "'\"'\"'");
+        String end = "ENDOFEXISTS" + System.currentTimeMillis();
+        Shell sh = getFreeShell();
+        sh.run("[ -e '" + q + "' ] && echo Y || echo N; echo " + end);
+        String line = getLastLine(sh.getShell_out(), end);
+        sh.done();
+        return "Y".equals(line);
+    }
+
+    /** Bootkali / PATH probe: shell test first, then {@link RootFile} (may throw on odd {@code ls} output). */
+    static boolean chrootBootkaliPathExists(String path){
+        if(rootShellPathExists(path)){
+            return true;
+        }
+        try{
+            return new RootFile(path).exists();
+        }catch(RuntimeException e){
+            if(debug) Log.w("HIJACKER/chroot", path + ": " + e.getMessage());
+            return false;
+        }
+    }
     static String getLastSeen(long lastseen){
         String str = "";
         long diff = System.currentTimeMillis() - lastseen;
@@ -1509,24 +1590,37 @@ public class MainActivity extends AppCompatActivity{
         return str + text;
     }
     static int checkChroot(){
+        bootkali_init_bin = "bootkali_init";
         boolean bin = false, dir;
 
-        Shell shell = getFreeShell();
-        shell.run("echo $PATH; echo ENDOFPATH");
-        String path = getLastLine(shell.getShell_out(), "ENDOFPATH");
-        shell.done();
-        String paths[] = path.split(":");
-        for(String temp : paths){
-            if(new RootFile(temp + "/bootkali_init").exists()){
-                bin = true;
-                bootkali_init_bin = temp + "/bootkali_init";
-                break;
+        // NetHunter bootkali_* — probe all known script root dirs before PATH.
+        outer:
+        for(String nhDir : NETHUNTER_SCRIPTS_DIRS){
+            for(String script : NETHUNTER_BOOTKALI_NAMES){
+                String candidate = nhDir + script;
+                if(chrootBootkaliPathExists(candidate)){
+                    bin = true;
+                    bootkali_init_bin = candidate;
+                    break outer;
+                }
             }
         }
+
         if(!bin){
-            if(new RootFile(NETHUNTER_BOOTKALI_BASH).exists()){
-                bin = true;
-                bootkali_init_bin = NETHUNTER_BOOTKALI_BASH;
+            Shell shell = getFreeShell();
+            shell.run("echo $PATH; echo ENDOFPATH");
+            String path = getLastLine(shell.getShell_out(), "ENDOFPATH");
+            shell.done();
+            String paths[] = path.split(":");
+            for(String temp : paths){
+                if(temp==null || temp.isEmpty()) continue;
+                String base = temp.endsWith("/") ? temp.substring(0, temp.length() - 1) : temp;
+                String initPath = base + "/bootkali_init";
+                if(chrootBootkaliPathExists(initPath)){
+                    bin = true;
+                    bootkali_init_bin = initPath;
+                    break;
+                }
             }
         }
 

@@ -96,6 +96,15 @@ class Shell{
         shell.run(cmd);
         shell.done();
     }
+
+    /**
+     * Run a single shell one-liner as root. Never use {@code Runtime.exec("su -c " + command)} —
+     * the single-string overload splits on spaces, so only {@code LD_PRELOAD=...} becomes the {@code -c}
+     * argument and the real binary never runs (and {@code sh} may wrongly preload the .so).
+     */
+    static Process execSuC(String shellCommand) throws IOException{
+        return Runtime.getRuntime().exec(new String[]{ "su", "-c", shellCommand });
+    }
     static void exitAll(){
         total -= free.size();
         for(int i=0;i<free.size();i++){

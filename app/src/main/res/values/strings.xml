@@ -1,4 +1,4 @@
-﻿<resources>
+<resources>
     <string name="app_name" translatable="false">Hijacker</string>
 
     <!-- Toolbar -->
@@ -179,9 +179,9 @@
     <string name="aireplay_not_running">Aireplay is not running!</string>
     <string name="mdk_still_running">MDK3 is still running!</string>
     <string name="mdk_not_running">MDK3 is not running!</string>
-    <string name="su_notfound_title">SuperSU not found!</string>
-    <string name="su_notfound">You might be rooted, but at the moment, this application requires SuperSU to function properly.
-        You can continue if you believe that your root solution will work. Please don\'t report bugs.</string>
+    <string name="su_notfound_title">Standard su layout not detected</string>
+    <string name="su_notfound">No typical superuser binary path was found (/su, /sbin/su, /system/xbin/su, …).
+        Magisk and other root solutions often still work. You can continue; if root commands fail, check Magisk hide / su mount namespace.</string>
     <string name="bin_not_created">Directory \'bin\' could not be created</string>
     <string name="lib_not_created">Directory \'lib\' could not be created</string>
     <string name="not_armv7l">This device is not armv7l or aarch64 architecture. The included tools cannot be used.
@@ -290,11 +290,11 @@
     <!-- Default Preferences -->
     <string name="iface" translatable="false">wlan0</string>
     <string name="prefix" translatable="false">LD_PRELOAD=/vendor/lib/libfakeioctl.so</string>
-    <string name="chroot_dir" translatable="false">/data/local/nhsystem/kali-armhf</string>
+    <string name="chroot_dir" translatable="false">/data/local/nhsystem/kali-arm64</string>
     <string name="monstart" translatable="false">false</string>
     <string name="cap_dir" translatable="false">/sdcard/cap</string>
-    <string name="enable_monMode" translatable="false">nexutil -m true</string>
-    <string name="disable_monMode" translatable="false">nexutil -m false</string>
+    <string name="enable_monMode" translatable="false"><![CDATA[echo "4" > /sys/module/wlan/parameters/con_mode]]></string>
+    <string name="disable_monMode" translatable="false"><![CDATA[echo "0" > /sys/module/wlan/parameters/con_mode]]></string>
     <string name="enable_on_airodump" translatable="false">true</string>
     <string name="deauthWait" translatable="false">20</string>
     <string name="show_notif" translatable="false">true</string>
