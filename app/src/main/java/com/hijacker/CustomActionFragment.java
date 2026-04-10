@@ -43,6 +43,7 @@ import static com.hijacker.CustomAction.TYPE_ST;
 import static com.hijacker.CustomAction.cmds;
 import static com.hijacker.MainActivity.FRAGMENT_CUSTOM;
 import static com.hijacker.MainActivity.background;
+import static com.hijacker.MainActivity.isMonitorDependentsEnabled;
 import static com.hijacker.MainActivity.busybox;
 import static com.hijacker.MainActivity.currentFragment;
 import static com.hijacker.MainActivity.debug;
@@ -97,6 +98,10 @@ public class CustomActionFragment extends Fragment{
                     startBtn.setEnabled(false);
                     task.cancel(true);
                 }else{
+                    if(!isMonitorDependentsEnabled()){
+                        android.widget.Toast.makeText(getActivity(), R.string.monitor_fab_required, android.widget.Toast.LENGTH_SHORT).show();
+                        return;
+                    }
                     task = new CustomActionTask();
                     task.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
                 }
@@ -128,6 +133,17 @@ public class CustomActionFragment extends Fragment{
         super.onResume();
         currentFragment = FRAGMENT_CUSTOM;
         refreshDrawer();
+        applyMonFabGating();
+    }
+
+    void applyMonFabGating(){
+        boolean running = isRunning();
+        boolean monOk = isMonitorDependentsEnabled();
+        if(running){
+            startBtn.setEnabled(true);
+        }else{
+            startBtn.setEnabled(monOk && selectedAction != null && targetDevice != null);
+        }
     }
     @Override
     public void onPause(){

@@ -56,7 +56,7 @@ public class FirstRunDialog extends DialogFragment {
                 //return
                 dismissAllowingStateLoss();
                 mDrawerLayout.openDrawer(GravityCompat.START);
-                Log.i("HIJACKER/autostart", "FirstRunDialog Home -> main()");
+                if(MainActivity.debug) Log.d("HIJACKER/autostart", "FirstRunDialog Home -> main()");
                 ((MainActivity)getActivity()).main();
             }
         });

@@ -33,6 +33,7 @@ import android.util.Log;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.util.ArrayList;
@@ -104,6 +105,40 @@ class Shell{
         Shell shell = getFreeShell();
         shell.run(cmd);
         shell.done();
+    }
+
+    /**
+     * Runs {@code cmd} exactly once as {@code su -mm -c} (fallback {@code su -c}) on the Android host.
+     * Does not use the pooled interactive shell, {@link MainActivity#prepareNethunterChrootBeforeExec}, or
+     * {@link NethunterChrootSession} — required for monitor-mode sysfs / {@code ip link} so behavior matches
+     * a manual root shell.
+     */
+    static void runOneShotHostRoot(String cmd){
+        if(cmd == null || cmd.isEmpty()){
+            return;
+        }
+        Process p = null;
+        try{
+            p = execSuCImpl(cmd);
+            if(p == null){
+                return;
+            }
+            try(InputStream in = p.getInputStream()){
+                byte[] buf = new byte[8192];
+                while(in.read(buf) != -1){
+                    // drain so the child cannot block on a full pipe
+                }
+            }
+            p.waitFor();
+        }catch(InterruptedException e){
+            Thread.currentThread().interrupt();
+        }catch(IOException e){
+            Log.e("HIJACKER/Shell", "runOneShotHostRoot failed", e);
+        }finally{
+            if(p != null){
+                p.destroy();
+            }
+        }
     }
 
     /**

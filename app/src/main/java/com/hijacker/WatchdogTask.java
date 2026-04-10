@@ -122,7 +122,7 @@ class WatchdogTask extends AsyncTask<Void, String, Boolean>{
             }
 
         }catch(InterruptedException e){
-            Log.d("HIJACKER/watchdog", "Watchdog interrupted");
+            if(debug) Log.d("HIJACKER/watchdog", "Watchdog interrupted");
         }
 
         return true;

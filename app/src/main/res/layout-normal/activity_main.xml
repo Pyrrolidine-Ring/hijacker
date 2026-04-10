@@ -89,6 +89,20 @@
             android:layout_below="@+id/progressBar"
             android:layout_marginTop="3dp" />
 
+        <com.hijacker.MonitorStateFab
+            android:id="@+id/monitor_state_fab"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_alignParentEnd="true"
+            android:layout_alignParentBottom="true"
+            android:layout_marginEnd="16dp"
+            android:layout_marginBottom="20dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="@string/monitor_fab_cd"
+            android:elevation="8dp" />
+
     </RelativeLayout>
     <!-- The navigation drawer -->
     <ListView android:id="@+id/left_drawer"

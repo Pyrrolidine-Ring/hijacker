@@ -1,5 +1,7 @@
 <resources>
     <string name="app_name" translatable="false">Hijacker</string>
+    <string name="monitor_fab_cd">Toggle desired Wi‑Fi monitor mode; center shows detected mode</string>
+    <string name="monitor_fab_required">Turn monitor on (FAB) and wait until it is active to use this.</string>
 
     <!-- Toolbar -->
     <string name="stop_aireplay">Stop Aireplay</string>

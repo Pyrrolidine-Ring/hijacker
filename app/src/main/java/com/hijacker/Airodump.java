@@ -28,6 +28,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.regex.Pattern;
 
 import static com.hijacker.AP.getAPByMac;
+import static com.hijacker.MainActivity.PROCESS_AIREPLAY;
 import static com.hijacker.MainActivity.PROCESS_AIRODUMP;
 import static com.hijacker.MainActivity.cmdAirodump;
 import static com.hijacker.MainActivity.toolsFromNethunterChroot;
@@ -104,15 +105,6 @@ class Airodump{
         MainActivity.handler.removeCallbacks(chrootFirstOutputTimeoutRunnable);
         chrootStreamLatched = true;
         last_action = System.currentTimeMillis();
-        MainActivity.dismissScanBusySnackbar();
-        if(rootView != null){
-            runInHandler(new Runnable(){
-                @Override
-                public void run(){
-                    Snackbar.make(rootView, R.string.airodump_chroot_latched, Snackbar.LENGTH_SHORT).show();
-                }
-            });
-        }
     }
 
     private static void flushAirodumpUiLine(StringBuilder sb, int layout){
@@ -298,12 +290,16 @@ class Airodump{
      * (no leading stop) with idempotent monitor ensure when the pref is on.
      */
     static void nhWatchRestartAfterStop(AP ap){
-        Log.d("HIJACKER/nhWatch", "nhWatchRestartAfterStop enter bssid=" + ap.mac + " ch=" + ap.ch
-                + " isRunning=" + isRunning() + " epoch=" + airodumpWorkerEpoch + " iface=" + iface);
+        if(debug){
+            Log.d("HIJACKER/nhWatch", "nhWatchRestartAfterStop enter bssid=" + ap.mac + " ch=" + ap.ch
+                    + " isRunning=" + isRunning() + " epoch=" + airodumpWorkerEpoch + " iface=" + iface);
+        }
         clearScanOptions();
         setAP(ap);
-        Log.d("HIJACKER/nhWatch", "nhWatchRestartAfterStop after setAP channel=" + channel + " mac=" + mac
-                + " spawn=startInner(false) enable_on_airodump=" + enable_on_airodump);
+        if(debug){
+            Log.d("HIJACKER/nhWatch", "nhWatchRestartAfterStop after setAP channel=" + channel + " mac=" + mac
+                    + " spawn=startInner(false) enable_on_airodump=" + enable_on_airodump);
+        }
         nhWatchTraceNextWorker = true;
         startInner(false);
     }
@@ -312,6 +308,16 @@ class Airodump{
      * @param leadingStop if true, {@link #stop(boolean)} before monitor ensure and worker spawn (toolbar Start).
      */
     private static void startInner(boolean leadingStop){
+        if(!MainActivity.isMonitorDependentsEnabled()){
+            if(debug) Log.d("HIJACKER/Airodump", "startInner blocked (monitor FAB gate)");
+            MainActivity.runInHandler(new Runnable(){
+                @Override
+                public void run(){
+                    MainActivity.toastMonitorFabBlocked();
+                }
+            });
+            return;
+        }
         final boolean nhWatchWorkerTrace = nhWatchTraceNextWorker;
         nhWatchTraceNextWorker = false;
         // Entire argv tail must be inside one cmdAirodump() call so NetHunter chroot's
@@ -329,7 +335,7 @@ class Airodump{
             stop(false);
         }
         if(enable_on_airodump){
-            if(nhWatchWorkerTrace){
+            if(nhWatchWorkerTrace && debug){
                 Log.d("HIJACKER/nhWatch", "startInner: MonitorMode.ensureMonitorModeBeforeCapture() before worker");
             }
             MonitorMode.ensureMonitorModeBeforeCapture();
@@ -356,9 +362,6 @@ class Airodump{
                     menu.getItem(1).setIcon(R.drawable.stop_drawable);
                     menu.getItem(1).setTitle(R.string.stop);
                 }
-                if(toolsFromNethunterChroot){
-                    MainActivity.showScanBusySnackbar(R.string.airodump_chroot_starting);
-                }
                 refreshState();
                 notification();
             }
@@ -380,8 +383,10 @@ class Airodump{
                      * Streaming airodump through the persistent session bash + pipe relay is fragile (pipe
                      * backpressure deadlock, shared BufferedReader, TTY redraws).
                      */
-                    Log.i("HIJACKER/autostart", "Airodump worker execSuC begin epoch=" + workerEpoch + " nhChroot=" + toolsFromNethunterChroot + " leadingStop=" + leadingStop);
-                    if(nhWatchWorkerTrace){
+                    if(debug){
+                        Log.d("HIJACKER/autostart", "Airodump worker execSuC begin epoch=" + workerEpoch + " nhChroot=" + toolsFromNethunterChroot + " leadingStop=" + leadingStop);
+                    }
+                    if(nhWatchWorkerTrace && debug){
                         Log.d("HIJACKER/nhWatch", "worker execSuC begin epoch=" + workerEpoch + " layout=" + layout
                                 + " channel=" + channel + " mac=" + mac + " iface=" + iface);
                     }
@@ -395,10 +400,12 @@ class Airodump{
                     InputStream airoStream = process.getInputStream();
                     last_action = System.currentTimeMillis();
                     pumpAirodumpUiStream(airoStream, layout, workerEpoch);
-                    Log.i("HIJACKER/autostart", "Airodump pump exit epoch=" + workerEpoch + " running=" + isRunning()
-                            + " epochMatch=" + (workerEpoch == airodumpWorkerEpoch)
-                            + " (if running+match, stream hit EOF — child exited or closed stdout)");
-                    if(nhWatchWorkerTrace){
+                    if(debug){
+                        Log.d("HIJACKER/autostart", "Airodump pump exit epoch=" + workerEpoch + " running=" + isRunning()
+                                + " epochMatch=" + (workerEpoch == airodumpWorkerEpoch)
+                                + " (if running+match, stream hit EOF — child exited or closed stdout)");
+                    }
+                    if(nhWatchWorkerTrace && debug){
                         Log.d("HIJACKER/nhWatch", "worker pump exit epoch=" + workerEpoch
                                 + " running=" + isRunning() + " epochMatch=" + (workerEpoch == airodumpWorkerEpoch)
                                 + " chrootStreamLatched=" + isChrootStreamLatched());
@@ -406,8 +413,10 @@ class Airodump{
                     if(workerEpoch == airodumpWorkerEpoch){
                         try{
                             int exitCode = process.waitFor();
-                            Log.i("HIJACKER/autostart", "Airodump su/chroot pipeline waitFor exitCode=" + exitCode);
-                            if(nhWatchWorkerTrace){
+                            if(debug){
+                                Log.d("HIJACKER/autostart", "Airodump su/chroot pipeline waitFor exitCode=" + exitCode);
+                            }
+                            if(nhWatchWorkerTrace && debug){
                                 Log.d("HIJACKER/nhWatch", "worker waitFor exitCode=" + exitCode);
                             }
                         }catch(InterruptedException ie){
@@ -458,6 +467,22 @@ class Airodump{
     }
 
     /**
+     * {@link MainActivity#stop(int)} for aireplay uses host {@code pidof} only; NetHunter runs {@code aireplay-ng}
+     * inside the Kali chroot, so we {@code killall} there first. Injection tools must release the iface before
+     * {@link MonitorMode#ensureDisabledAfterAirodumpStop()} runs {@code disable_monMode}.
+     */
+    private static void stopAireplayBeforeMonRestore(){
+        if(MainActivity.aireplay_running == 0) return;
+        MainActivity.logMonTeardown("stop phase=aireplay_teardown nhChroot=" + toolsFromNethunterChroot
+                + " aireplay_running=" + MainActivity.aireplay_running);
+        if(toolsFromNethunterChroot){
+            runOne(MainActivity.nethunterChrootToolOneShot(null,
+                    "killall aireplay-ng 2>/dev/null; sleep 0.15; killall -9 aireplay-ng 2>/dev/null; pkill -9 aireplay-ng 2>/dev/null; true"));
+        }
+        MainActivity.stop(PROCESS_AIREPLAY);
+    }
+
+    /**
      * @param updateUi {@code false} when tearing down immediately before {@link #start()} (avoids toolbar flicker).
      */
     static void stop(boolean updateUi){
@@ -485,6 +510,12 @@ class Airodump{
         final Runnable shellAndSave = new Runnable(){
             @Override
             public void run(){
+                final int ar0 = MainActivity.aireplay_running;
+                MainActivity.logMonTeardown("stop phase=begin updateUi=" + restoreIfaceAfterKill
+                        + " workerEpoch=" + airodumpWorkerEpoch + " aireplay_running=" + ar0
+                        + " nhChroot=" + toolsFromNethunterChroot + " | " + MainActivity.formatHostCaptureProcs()
+                        + " | " + MainActivity.ipLinkOneLineRoot());
+                stopAireplayBeforeMonRestore();
                 if(toolsFromNethunterChroot){
                     runOne(MainActivity.nethunterChrootToolOneShot(null,
                             "killall airodump-ng 2>/dev/null; sleep 0.2; killall -9 airodump-ng 2>/dev/null; pkill -9 airodump-ng 2>/dev/null; true"));
@@ -500,15 +531,21 @@ class Airodump{
                 }
                 shell.run(busybox + " kill $(" + busybox + " pidof airodump-ng)");
                 shell.done();
+                MainActivity.logMonTeardown("stop phase=after_kills | " + MainActivity.formatHostCaptureProcs()
+                        + " | " + MainActivity.ipLinkOneLineRoot());
                 AP.saveAll();
                 ST.saveAll();
                 if(restoreIfaceAfterKill){
                     try{
-                        Thread.sleep(250);
+                        Thread.sleep(450);
                     }catch(InterruptedException ie){
                         Thread.currentThread().interrupt();
                     }
+                    MainActivity.logMonTeardown("stop phase=before_disable_mon | " + MainActivity.formatHostCaptureProcs()
+                            + " | " + MainActivity.ipLinkOneLineRoot());
                     MonitorMode.ensureDisabledAfterAirodumpStop();
+                    MainActivity.logMonTeardown("stop phase=after_disable_mon | " + MainActivity.formatHostCaptureProcs()
+                            + " | " + MainActivity.ipLinkOneLineRoot());
                 }
             }
         };

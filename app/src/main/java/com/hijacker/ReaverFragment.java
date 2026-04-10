@@ -204,6 +204,10 @@ public class ReaverFragment extends Fragment{
         return fragmentView;
     }
     void attemptStart(){
+        if(!MainActivity.isMonitorDependentsEnabled()){
+            Snackbar.make(fragmentView, getString(R.string.monitor_fab_required), Snackbar.LENGTH_LONG).show();
+            return;
+        }
         pinDelayView.setError(null);
         lockedDelayView.setError(null);
 
@@ -241,6 +245,14 @@ public class ReaverFragment extends Fragment{
         super.onResume();
         currentFragment = FRAGMENT_REAVER;
         refreshDrawer();
+        applyMonFabGating();
+    }
+
+    void applyMonFabGating(){
+        boolean running = task != null && task.getStatus() == AsyncTask.Status.RUNNING;
+        boolean monOk = MainActivity.isMonitorDependentsEnabled();
+        start_button.setEnabled(running || (monOk && (ap != null || custom_mac != null)));
+        select_button.setEnabled(monOk || running);
     }
     @Override
     public void onPause(){

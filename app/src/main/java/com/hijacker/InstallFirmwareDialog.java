@@ -224,7 +224,7 @@ public class InstallFirmwareDialog extends DialogFragment {
         if(init){
             init = false;
             mDrawerLayout.openDrawer(GravityCompat.START);
-            Log.i("HIJACKER/autostart", "InstallFirmwareDialog onDismiss -> main()");
+            if(debug) Log.d("HIJACKER/autostart", "InstallFirmwareDialog onDismiss -> main()");
             ((MainActivity)getActivity()).main();
         }
     }

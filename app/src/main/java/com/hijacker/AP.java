@@ -359,18 +359,22 @@ class AP extends Device{
                                  * as main() before autostart), then delay before startClean so killall/su can settle.
                                  * A blind delay-only path left the old process running and matched the autostart EOF issue.
                                  */
-                                Log.d("HIJACKER/nhWatch", "Watch NH: click bssid=" + AP.this.mac + " ch=" + AP.this.ch
-                                        + " wasRunning=" + Airodump.isRunning() + " curBssid=" + Airodump.getMac()
-                                        + " curCh=" + Airodump.getChannel() + " delayMs="
-                                        + MainActivity.NH_CHROOT_WATCH_RESTART_DELAY_MS);
+                                if(debug){
+                                    Log.d("HIJACKER/nhWatch", "Watch NH: click bssid=" + AP.this.mac + " ch=" + AP.this.ch
+                                            + " wasRunning=" + Airodump.isRunning() + " curBssid=" + Airodump.getMac()
+                                            + " curCh=" + Airodump.getChannel() + " delayMs="
+                                            + MainActivity.NH_CHROOT_WATCH_RESTART_DELAY_MS);
+                                }
                                 Airodump.stop(false);
-                                Log.d("HIJACKER/nhWatch", "Watch NH: stop(false) returned on main thread; posting delayed restart");
+                                if(debug) Log.d("HIJACKER/nhWatch", "Watch NH: stop(false) returned on main thread; posting delayed restart");
                                 handler.postDelayed(new Runnable(){
                                     @Override
                                     public void run(){
-                                        Log.d("HIJACKER/nhWatch", "Watch NH: delayed runnable fired bssid=" + AP.this.mac
-                                                + " ch=" + AP.this.ch + " isRunning=" + Airodump.isRunning()
-                                                + " epoch=" + Airodump.peekWorkerEpochForDebug());
+                                        if(debug){
+                                            Log.d("HIJACKER/nhWatch", "Watch NH: delayed runnable fired bssid=" + AP.this.mac
+                                                    + " ch=" + AP.this.ch + " isRunning=" + Airodump.isRunning()
+                                                    + " epoch=" + Airodump.peekWorkerEpochForDebug());
+                                        }
                                         Airodump.nhWatchRestartAfterStop(AP.this);
                                     }
                                 }, MainActivity.NH_CHROOT_WATCH_RESTART_DELAY_MS);

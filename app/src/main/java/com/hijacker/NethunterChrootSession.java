@@ -75,17 +75,23 @@ final class NethunterChrootSession{
                 return;
             }
             if(STATE.compareAndSet(s, ST_BOOTING)){
-                Log.i("HIJACKER/autostart", "nhSession startBootstrapIfNeeded starting thread (from " + stateName(s) + ")");
+                if(MainActivity.debug){
+                    Log.d("HIJACKER/autostart", "nhSession startBootstrapIfNeeded starting thread (from " + stateName(s) + ")");
+                }
                 break;
             }
         }
         new Thread(new Runnable(){
             @Override
             public void run(){
-                Log.i("HIJACKER/autostart", "nhSession bootstrap thread run() begin");
+                if(MainActivity.debug){
+                    Log.d("HIJACKER/autostart", "nhSession bootstrap thread run() begin");
+                }
                 try{
                     MainActivity.blockingBootstrapKaliForSession();
-                    Log.i("HIJACKER/autostart", "nhSession bootstrap bootkali phase returned, opening chroot bash");
+                    if(MainActivity.debug){
+                        Log.d("HIJACKER/autostart", "nhSession bootstrap bootkali phase returned, opening chroot bash");
+                    }
                     synchronized(SESSION_LOCK){
                         String chrootBash = "chroot " + MainActivity.chroot_dir + " /bin/bash --norc --noprofile";
                         Process p;
@@ -110,7 +116,9 @@ final class NethunterChrootSession{
                         stdin.flush();
                         readUntilMarker(stdout, marker);
                         STATE.set(ST_PRIMED);
-                        Log.i("HIJACKER/autostart", "nhSession bootstrap PRIMED (marker ok)");
+                        if(MainActivity.debug){
+                            Log.d("HIJACKER/autostart", "nhSession bootstrap PRIMED (marker ok)");
+                        }
                     }
                 }catch(Exception e){
                     Log.e("HIJACKER/nhSession", "bootstrap failed", e);
@@ -123,14 +131,16 @@ final class NethunterChrootSession{
                         stdin = null;
                         stdout = null;
                     }
-                    Log.i("HIJACKER/autostart", "nhSession bootstrap FAILED state set");
+                    Log.w("HIJACKER/nhSession", "nhSession bootstrap FAILED state set");
                 }finally{
                     /*
                      * Always run queued runnables after bootstrap finishes (primed or failed). They use
                      * one-shot su + embedded bootkali when the session is unusable; dropping the queue on
                      * ST_FAILED broke NetHunter autostart and left parallel bootkali vs. the first airodump.
                      */
-                    Log.i("HIJACKER/autostart", "nhSession bootstrap finally nhState=" + stateLabel() + " (drain runWhenReady queue)");
+                    if(MainActivity.debug){
+                        Log.d("HIJACKER/autostart", "nhSession bootstrap finally nhState=" + stateLabel() + " (drain runWhenReady queue)");
+                    }
                     drainReadyQueueToMainThread();
                 }
             }
@@ -144,8 +154,8 @@ final class NethunterChrootSession{
             toRun.addAll(readyQueue);
             readyQueue.clear();
         }
-        if(!toRun.isEmpty()){
-            Log.i("HIJACKER/autostart", "nhSession drainReadyQueueToMainThread count=" + toRun.size());
+        if(!toRun.isEmpty() && MainActivity.debug){
+            Log.d("HIJACKER/autostart", "nhSession drainReadyQueueToMainThread count=" + toRun.size());
         }
         if(toRun.isEmpty()){
             return;
@@ -173,7 +183,9 @@ final class NethunterChrootSession{
         if(s != ST_PRIMED && s != ST_FAILED){
             return;
         }
-        Log.i("HIJACKER/autostart", "nhSession drainReadyQueueIfBootComplete state=" + stateName(s));
+        if(MainActivity.debug){
+            Log.d("HIJACKER/autostart", "nhSession drainReadyQueueIfBootComplete state=" + stateName(s));
+        }
         drainReadyQueueToMainThread();
     }
 
@@ -191,7 +203,9 @@ final class NethunterChrootSession{
         }
         synchronized(QUEUE_LOCK){
             readyQueue.add(r);
-            Log.i("HIJACKER/autostart", "nhSession runWhenReady queued size=" + readyQueue.size() + " nhState=" + stateLabel());
+            if(MainActivity.debug){
+                Log.d("HIJACKER/autostart", "nhSession runWhenReady queued size=" + readyQueue.size() + " nhState=" + stateLabel());
+            }
         }
         startBootstrapIfNeeded();
         drainReadyQueueIfBootComplete();

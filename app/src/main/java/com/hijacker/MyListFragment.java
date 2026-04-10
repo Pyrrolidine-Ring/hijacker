@@ -23,8 +23,11 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ListView;
+import android.widget.Toast;
+
 import static com.hijacker.MainActivity.FRAGMENT_AIRODUMP;
 import static com.hijacker.MainActivity.currentFragment;
+import static com.hijacker.MainActivity.isMonitorDependentsEnabled;
 import static com.hijacker.MainActivity.refreshDrawer;
 
 public class MyListFragment extends ListFragment {
@@ -36,6 +39,10 @@ public class MyListFragment extends ListFragment {
     @Override
     public void onListItemClick(ListView l, final View v, int position, long id){
         super.onListItemClick(l, v, position, id);
+        if(!isMonitorDependentsEnabled()){
+            Toast.makeText(getActivity(), R.string.monitor_fab_required, Toast.LENGTH_SHORT).show();
+            return;
+        }
         Tile.tiles.get(position).device.getPopupMenu(getActivity(), v).show();
     }
     @Override

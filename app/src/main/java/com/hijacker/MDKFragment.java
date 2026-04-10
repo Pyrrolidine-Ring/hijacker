@@ -139,6 +139,14 @@ public class MDKFragment extends Fragment{
         aes_cb.setChecked(aes);
         aes_cb.setOnCheckedChangeListener(listener);
         refreshDrawer();
+        applyMonFabGating();
+    }
+
+    void applyMonFabGating(){
+        boolean monOk = MainActivity.isMonitorDependentsEnabled();
+        bf_switch.setEnabled(monOk || bf);
+        ados_switch.setEnabled(monOk || ados);
+        select_button.setEnabled(monOk);
     }
     @Override
     public void onPause(){
@@ -201,6 +209,11 @@ public class MDKFragment extends Fragment{
         popup.show();
     }
     void onBfSwitch(boolean b){
+        if(b && !MainActivity.isMonitorDependentsEnabled()){
+            bf_switch.setChecked(false);
+            Snackbar.make(fragmentView, getString(R.string.monitor_fab_required), Snackbar.LENGTH_LONG).show();
+            return;
+        }
         if(b){
             ssidView.setError(null);
             String ssid_file = ssidView.getText().toString();
@@ -254,6 +267,11 @@ public class MDKFragment extends Fragment{
         }
     }
     void onDosSwitch(boolean b){
+        if(b && !MainActivity.isMonitorDependentsEnabled()){
+            ados_switch.setChecked(false);
+            Snackbar.make(fragmentView, getString(R.string.monitor_fab_required), Snackbar.LENGTH_LONG).show();
+            return;
+        }
         if(b){
             startAdos(ados_ap==null ? custom_mac : ados_ap.mac);
         }else{

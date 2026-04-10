@@ -20,6 +20,7 @@ package com.hijacker;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.Fragment;
 import android.app.NotificationChannel;
 import android.app.FragmentManager;
 import android.app.FragmentTransaction;
@@ -305,8 +306,8 @@ public class MainActivity extends AppCompatActivity{
         if(!isNetHunterScriptsBootkaliPath(bootkali_init_bin)) return;
 
         boolean traceAirodump = shellCommand.contains("airodump-ng");
-        if(traceAirodump){
-            Log.i("HIJACKER/autostart", "prepareNH(airodump) enter nhState=" + NethunterChrootSession.stateLabel()
+        if(traceAirodump && debug){
+            Log.d("HIJACKER/autostart", "prepareNH(airodump) enter nhState=" + NethunterChrootSession.stateLabel()
                     + " primed=" + NethunterChrootSession.isPrimed());
         }
 
@@ -320,8 +321,8 @@ public class MainActivity extends AppCompatActivity{
             }
         }
         if(NethunterChrootSession.isPrimed()){
-            if(traceAirodump){
-                Log.i("HIJACKER/autostart", "prepareNH(airodump) exit path=sessionPrimed");
+            if(traceAirodump && debug){
+                Log.d("HIJACKER/autostart", "prepareNH(airodump) exit path=sessionPrimed");
             }
             last_action = System.currentTimeMillis();
             return;
@@ -332,8 +333,8 @@ public class MainActivity extends AppCompatActivity{
          * Do not run a separate bootkali Process here — different su sessions can lose bind mounts on some roots.
          */
         if(nhChrootCmdEmbedsBootkaliInit(shellCommand)){
-            if(traceAirodump){
-                Log.i("HIJACKER/autostart", "prepareNH(airodump) exit path=cmdEmbedsBootkaliInit nhState=" + NethunterChrootSession.stateLabel());
+            if(traceAirodump && debug){
+                Log.d("HIJACKER/autostart", "prepareNH(airodump) exit path=cmdEmbedsBootkaliInit nhState=" + NethunterChrootSession.stateLabel());
             }
             last_action = System.currentTimeMillis();
             return;
@@ -341,8 +342,8 @@ public class MainActivity extends AppCompatActivity{
 
         synchronized(NETHUNTER_BOOT_LOCK){
             if(NethunterChrootSession.isPrimed()){
-                if(traceAirodump){
-                    Log.i("HIJACKER/autostart", "prepareNH(airodump) exit path=becamePrimedInsideLock");
+                if(traceAirodump && debug){
+                    Log.d("HIJACKER/autostart", "prepareNH(airodump) exit path=becamePrimedInsideLock");
                 }
                 last_action = System.currentTimeMillis();
                 return;
@@ -352,8 +353,8 @@ public class MainActivity extends AppCompatActivity{
              * blockingBootstrapKaliForSession sets nethunterBootReadyMs even if the chroot bash step
              * fails; the old cooldown skip left one-shot airodump without fresh bind mounts.
              */
-            if(traceAirodump){
-                Log.i("HIJACKER/autostart", "prepareNH(airodump) path=standaloneBootkaliInLock bootkali=" + bootkali_init_bin);
+            if(traceAirodump && debug){
+                Log.d("HIJACKER/autostart", "prepareNH(airodump) path=standaloneBootkaliInLock bootkali=" + bootkali_init_bin);
             }
             if(debug) Log.d("HIJACKER/nethunterBoot", "waiting for bootkali_init: " + bootkali_init_bin);
             boolean showedBootkaliSnackbar = false;
@@ -391,8 +392,8 @@ public class MainActivity extends AppCompatActivity{
             }
             last_action = System.currentTimeMillis();
         }
-        if(traceAirodump){
-            Log.i("HIJACKER/autostart", "prepareNH(airodump) exit path=afterStandaloneBootkali nhState=" + NethunterChrootSession.stateLabel());
+        if(traceAirodump && debug){
+            Log.d("HIJACKER/autostart", "prepareNH(airodump) exit path=afterStandaloneBootkali nhState=" + NethunterChrootSession.stateLabel());
         }
     }
 
@@ -503,6 +504,15 @@ public class MainActivity extends AppCompatActivity{
     static boolean show_notif, show_details, airOnStartup, debug, delete_extra,
             monstart, always_cap, cont_on_fail, watchdog, target_deauth, enable_on_airodump, update_on_startup;
 
+    /** User intent from the monitor FAB (persisted). Default true until {@link #load()} runs. */
+    static boolean monitorFabDesiredOn = true;
+    /** Last {@link MonitorMode#probeInMonitorMode()} shown on the FAB core; drives gating when non-null. */
+    static Boolean monitorFabLastDetected;
+    static MonitorStateFab sMonitorFab;
+    private static final String PREF_MON_FAB_DESIRED = "mon_fab_desired";
+    private static final long MON_FAB_PROBE_MS = 2000L;
+    private static final Object MON_FAB_ENFORCE_LOCK = new Object();
+
     static final String NOTIFICATION_CHANNEL_ID = "hijacker_main";
 
     /** Application context for package-manager lookups (e.g. NetHunter {@code dataDir}). */
@@ -544,7 +554,10 @@ public class MainActivity extends AppCompatActivity{
             getWindow().setStatusBarContrastEnforced(true);
         }
         setContentView(R.layout.activity_main);
-        setSupportActionBar((Toolbar) findViewById(R.id.my_toolbar));
+        Toolbar tb = (Toolbar) findViewById(R.id.my_toolbar);
+        setSupportActionBar(tb);
+        /* Must match {@code setSupportActionBar} timing: options menu can inflate before {@link SetupTask#onPreExecute()}. */
+        toolbar = tb;
 
         new SetupTask().executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
     }
@@ -574,7 +587,13 @@ public class MainActivity extends AppCompatActivity{
             mPlanetTitles = getResources().getStringArray(R.array.planets_array);
             mDrawerLayout = (DrawerLayout) findViewById(R.id.drawer_layout);
             mDrawerList = (ListView) findViewById(R.id.left_drawer);
-            mDrawerList.setAdapter(new ArrayAdapter<>(MainActivity.this, R.layout.drawer_list_item, R.id.navDrawerTv, mPlanetTitles));
+            mDrawerList.setAdapter(new ArrayAdapter<String>(MainActivity.this, R.layout.drawer_list_item, R.id.navDrawerTv, mPlanetTitles){
+                @Override
+                public boolean isEnabled(int position){
+                    if(position == FRAGMENT_CRACK || position == FRAGMENT_SETTINGS) return true;
+                    return isMonitorDependentsEnabled();
+                }
+            });
             mDrawerList.setOnItemClickListener(new DrawerItemClickListener());
             toolbar = (Toolbar) findViewById(R.id.my_toolbar);
             toolbar.setOverflowIcon(overflow[0]);
@@ -1145,7 +1164,7 @@ public class MainActivity extends AppCompatActivity{
         @Override
         protected void onPostExecute(final Boolean success){
             if(!success){
-                Log.i("HIJACKER/autostart", "SetupTask.onPostExecute success=false — main() not run");
+                if(debug) Log.d("HIJACKER/autostart", "SetupTask.onPostExecute success=false — main() not run");
                 return;
             }
             loadingDialog.setText(getString(R.string.starting_hijacker));
@@ -1164,19 +1183,22 @@ public class MainActivity extends AppCompatActivity{
             }
 
             loadingDialog.dismissAllowingStateLoss();
+            setupMonitorStateFab();
 
             //Start
             boolean disclaimerOk = pref.getBoolean("disclaimerAccepted", false);
-            Log.i("HIJACKER/autostart", "onPostExecute disclaimerAccepted=" + disclaimerOk
-                    + " airOnStartup=" + airOnStartup + " toolsFromNethunterChroot=" + toolsFromNethunterChroot);
+            if(debug){
+                Log.d("HIJACKER/autostart", "onPostExecute disclaimerAccepted=" + disclaimerOk
+                        + " airOnStartup=" + airOnStartup + " toolsFromNethunterChroot=" + toolsFromNethunterChroot);
+            }
             if(disclaimerOk){
                 if(toolsFromNethunterChroot){
                     NethunterChrootSession.startBootstrapIfNeeded();
                 }
-                Log.i("HIJACKER/autostart", "onPostExecute calling main()");
+                if(debug) Log.d("HIJACKER/autostart", "onPostExecute calling main()");
                 main();
             }else{
-                Log.i("HIJACKER/autostart", "onPostExecute skip main() until disclaimer accepted");
+                if(debug) Log.d("HIJACKER/autostart", "onPostExecute skip main() until disclaimer accepted");
             }
         }
     }
@@ -1238,8 +1260,10 @@ public class MainActivity extends AppCompatActivity{
         }
     }
     public void main(){
-        Log.i("HIJACKER/autostart", "main() entry airOnStartup=" + airOnStartup + " nhChroot=" + toolsFromNethunterChroot);
-        MonitorMode.ensureMonitorModeBeforeCapture();
+        if(debug) Log.d("HIJACKER/autostart", "main() entry airOnStartup=" + airOnStartup + " nhChroot=" + toolsFromNethunterChroot);
+        if(monitorFabDesiredOn){
+            MonitorMode.ensureMonitorModeBeforeCapture();
+        }
         runOne("mkdir " + cap_dir);
 
         Airodump.stop(false);
@@ -1248,23 +1272,36 @@ public class MainActivity extends AppCompatActivity{
         stop(PROCESS_MDK_DOS);
         stop(PROCESS_AIRCRACK);
         stop(PROCESS_REAVER);
-        if(airOnStartup){
+        if(!monitorFabDesiredOn){
+            new Thread(() -> {
+                try{
+                    Thread.sleep(400);
+                }catch(InterruptedException e){
+                    Thread.currentThread().interrupt();
+                }
+                MonitorMode.ensureDisabledAfterAirodumpStop();
+                MonitorMode.invalidateProbeCache();
+            }, "monFabBootDisable").start();
+        }
+        if(airOnStartup && monitorFabDesiredOn){
             Runnable starter = new Runnable(){
                 @Override
                 public void run(){
                     boolean running = Airodump.isRunning();
-                    Log.i("HIJACKER/autostart", "autostart starter run airOnStartup=" + airOnStartup + " Airodump.isRunning()=" + running);
-                    if(airOnStartup && !running){
+                    if(debug){
+                        Log.d("HIJACKER/autostart", "autostart starter run airOnStartup=" + airOnStartup + " Airodump.isRunning()=" + running);
+                    }
+                    if(airOnStartup && monitorFabDesiredOn && !running){
                         /*
                          * main() already called Airodump.stop(false). clearScanOptions() avoids reset()'s extra
                          * stop. startAfterMainStopped() skips start()'s leading stop — otherwise NH runs
                          * killall/su twice in a row (main stop then start stop) immediately before execSuC.
                          */
-                        Log.i("HIJACKER/autostart", "autostart clearScanOptions()+startAfterMainStopped()");
+                        if(debug) Log.d("HIJACKER/autostart", "autostart clearScanOptions()+startAfterMainStopped()");
                         Airodump.clearScanOptions();
                         Airodump.startAfterMainStopped();
                     }else{
-                        Log.i("HIJACKER/autostart", "autostart skipped (pref off or scan already running)");
+                        if(debug) Log.d("HIJACKER/autostart", "autostart skipped (pref off or scan already running)");
                     }
                 }
             };
@@ -1273,14 +1310,20 @@ public class MainActivity extends AppCompatActivity{
              * ST_BOOTING (e.g. stuck reading the chroot bash marker), the starter never leaves
              * readyQueue while manual Start still works via {@code execSuC} + prepare/embedded bootkali.
              */
-            Log.i("HIJACKER/autostart", "main() handler.post(autostart starter) looper=" + (Looper.myLooper() == Looper.getMainLooper()));
+            if(debug){
+                Log.d("HIJACKER/autostart", "main() handler.post(autostart starter) looper=" + (Looper.myLooper() == Looper.getMainLooper()));
+            }
             handler.post(starter);
         }else{
-            Log.i("HIJACKER/autostart", "main() airOnStartup=false — no starter posted");
+            if(debug) Log.d("HIJACKER/autostart", "main() airOnStartup=false — no starter posted");
         }
     }
 
     public static void _startAireplay(final String str){
+        if(!isMonitorDependentsEnabled()){
+            toastMonitorFabBlocked();
+            return;
+        }
         try{
             String cmd = cmdAireplay("-D --ignore-negative-one " + str + " " + iface);
             if(debug) Log.d("HIJACKER/_startAireplay", "su -c " + cmd);
@@ -1316,6 +1359,10 @@ public class MainActivity extends AppCompatActivity{
 
     //There are 2 mdk3 binaries with different names, so the app can stop each one separately
     public static void startBeaconFlooding(String str){
+        if(!isMonitorDependentsEnabled()){
+            toastMonitorFabBlocked();
+            return;
+        }
         try{
             String cmd = cmdMdk3Bf(iface + " b -m ");
             if(str!=null) cmd += str;
@@ -1334,6 +1381,10 @@ public class MainActivity extends AppCompatActivity{
         });
     }
     public static void startAdos(String str){
+        if(!isMonitorDependentsEnabled()){
+            toastMonitorFabBlocked();
+            return;
+        }
         try{
             String cmd = cmdMdk3Dos(iface + " a -m");
             cmd += str==null ? "" : " -i " + str;
@@ -1380,6 +1431,43 @@ public class MainActivity extends AppCompatActivity{
         shell.done();
         return list;
     }
+
+    /**
+     * Low-volume INFO for monitor / iface teardown diagnosis. Filter: {@code adb logcat -s HIJACKER/monTeardown}
+     */
+    public static void logMonTeardown(String msg){
+        Log.i("HIJACKER/monTeardown", msg);
+    }
+
+    /**
+     * PIDs visible in the host namespace only — NetHunter chroot children are often absent from {@code pidof}
+     * on the host even when tools are running.
+     */
+    public static String formatHostCaptureProcs(){
+        ArrayList<Integer> ad = getPIDs("airodump-ng");
+        ArrayList<Integer> ar = getPIDs("aireplay-ng");
+        String adS = ad == null ? "?" : (ad.isEmpty() ? "none" : ad.toString());
+        String arS = ar == null ? "?" : (ar.isEmpty() ? "none" : ar.toString());
+        return "hostPids airodump-ng=" + adS + " aireplay-ng=" + arS;
+    }
+
+    /** First line of {@code ip link show} for {@link #iface} (or wlan0), from a root shell. */
+    public static String ipLinkOneLineRoot(){
+        String ifn = iface;
+        if(ifn == null || ifn.trim().isEmpty()){
+            ifn = "wlan0";
+        }
+        if(!ifn.matches("[a-zA-Z0-9._-]+")){
+            ifn = "wlan0";
+        }
+        String end = "HJIP_" + System.nanoTime();
+        Shell sh = getFreeShell();
+        sh.run("(ip -o link show dev " + ifn + " 2>&1 || echo '<missing>') | head -1; echo " + end);
+        String line = getLastLine(sh.getShell_out(), end);
+        sh.done();
+        return line == null ? "if=" + ifn + " <no output>" : "if=" + ifn + ' ' + line;
+    }
+
     public static ArrayList<Integer> getPIDs(int pr){
         switch(pr){
             case PROCESS_AIRODUMP:
@@ -1470,7 +1558,105 @@ public class MainActivity extends AppCompatActivity{
     }
     public static void stopWPA(){
         wpacheckcont = false;
-        wpa_thread.interrupt();
+        if(wpa_thread != null) wpa_thread.interrupt();
+    }
+
+    /**
+     * Whether Wi‑Fi capture / injection features may run: FAB requests monitor on, and either we have no
+     * mon probe ({@code null}) or it reports monitor active ({@code true}).
+     */
+    public static boolean isMonitorDependentsEnabled(){
+        if(!monitorFabDesiredOn) return false;
+        if(monitorFabLastDetected == null) return true;
+        return Boolean.TRUE.equals(monitorFabLastDetected);
+    }
+
+    public static void toastMonitorFabBlocked(){
+        if(appContext == null) return;
+        Toast.makeText(appContext, R.string.monitor_fab_required, Toast.LENGTH_SHORT).show();
+    }
+
+    /**
+     * Worker-thread: when the user wants monitor off, kill capture tools and run {@code disable_monMode}.
+     */
+    static void performMonitorDesiredOffTeardownSync(){
+        MonitorMode.invalidateProbeCache();
+        Boolean mon = MonitorMode.probeInMonitorMode();
+        boolean procBusy = Airodump.isRunning() || aireplay_running != 0 || bf || ados;
+        if(!procBusy){
+            ArrayList<Integer> ad = getPIDs("airodump-ng");
+            ArrayList<Integer> ar = getPIDs("aireplay-ng");
+            ArrayList<Integer> mdk1 = getPIDs(mdkPidofToken(false));
+            ArrayList<Integer> mdk2 = getPIDs(mdkPidofToken(true));
+            ArrayList<Integer> ac = getPIDs("aircrack-ng");
+            ArrayList<Integer> rv = getPIDs("reaver");
+            procBusy = (ad != null && !ad.isEmpty()) || (ar != null && !ar.isEmpty())
+                    || (mdk1 != null && !mdk1.isEmpty()) || (mdk2 != null && !mdk2.isEmpty())
+                    || (ac != null && !ac.isEmpty()) || (rv != null && !rv.isEmpty());
+        }
+        if(!procBusy && !Boolean.TRUE.equals(mon)){
+            return;
+        }
+        if(debug) Log.d("HIJACKER/monFab", "performMonitorDesiredOffTeardownSync (procBusy=" + procBusy + " mon=" + mon + ')');
+        Airodump.stop(false);
+        stop(PROCESS_AIREPLAY);
+        stop(PROCESS_MDK_BF);
+        stop(PROCESS_MDK_DOS);
+        stop(PROCESS_AIRCRACK);
+        stop(PROCESS_REAVER);
+        try{
+            Thread.sleep(400);
+        }catch(InterruptedException e){
+            Thread.currentThread().interrupt();
+        }
+        MonitorMode.ensureDisabledAfterAirodumpStop();
+        MonitorMode.invalidateProbeCache();
+    }
+
+    /** Call from the main thread only. */
+    static void applyMonitorDependentsEnabledState(){
+        if(menu != null){
+            android.view.MenuItem stopRun = menu.findItem(R.id.stop_run);
+            if(stopRun != null){
+                if(!isMonitorDependentsEnabled()){
+                    stopRun.setIcon(R.drawable.start_drawable);
+                    stopRun.setTitle(R.string.start);
+                    stopRun.setEnabled(false);
+                }else{
+                    stopRun.setEnabled(true);
+                    if(Airodump.isRunning()){
+                        stopRun.setIcon(R.drawable.stop_drawable);
+                        stopRun.setTitle(R.string.stop);
+                    }else{
+                        stopRun.setIcon(R.drawable.start_drawable);
+                        stopRun.setTitle(R.string.start);
+                    }
+                }
+            }
+            android.view.MenuItem stopAr = menu.findItem(R.id.stop_aireplay);
+            if(stopAr != null){
+                stopAr.setEnabled(aireplay_running != 0);
+            }
+        }
+        if(mDrawerList != null && mDrawerList.getAdapter() != null){
+            ((android.widget.BaseAdapter)mDrawerList.getAdapter()).notifyDataSetChanged();
+        }
+        refreshMonitorFabDependentFragments();
+        refreshState();
+    }
+
+    static void refreshMonitorFabDependentFragments(){
+        if(mFragmentManager == null) return;
+        Fragment f = mFragmentManager.findFragmentById(R.id.fragment1);
+        if(f instanceof MDKFragment){
+            ((MDKFragment)f).applyMonFabGating();
+        }else if(f instanceof ReaverFragment){
+            ((ReaverFragment)f).applyMonFabGating();
+        }else if(f instanceof CustomActionFragment){
+            ((CustomActionFragment)f).applyMonFabGating();
+        }else if(f instanceof IsolatedFragment){
+            ((IsolatedFragment)f).applyMonFabGating();
+        }
     }
 
     /** Always main looper — static init order must not bind to a background thread's {@link Looper}. */
@@ -1478,6 +1664,36 @@ public class MainActivity extends AppCompatActivity{
     public static void runInHandler(Runnable runnable){
         handler.post(runnable);
     }
+
+    private static final Runnable monFabProbeRunnable = new Runnable(){
+        @Override
+        public void run(){
+            if(sMonitorFab != null){
+                new Thread(() -> {
+                    try{
+                        if(!monitorFabDesiredOn){
+                            synchronized(MON_FAB_ENFORCE_LOCK){
+                                if(!monitorFabDesiredOn){
+                                    performMonitorDesiredOffTeardownSync();
+                                }
+                            }
+                        }
+                        MonitorMode.invalidateProbeCache();
+                        Boolean d = MonitorMode.probeInMonitorMode();
+                        final Boolean dFinal = d;
+                        runInHandler(() -> {
+                            monitorFabLastDetected = dFinal;
+                            if(sMonitorFab != null) sMonitorFab.setDetected(dFinal);
+                            applyMonitorDependentsEnabledState();
+                        });
+                    }catch(Throwable t){
+                        if(debug) Log.e("HIJACKER/monFab", "probe/enforce: " + t);
+                    }
+                }, "monFabProbe").start();
+            }
+            handler.postDelayed(this, MON_FAB_PROBE_MS);
+        }
+    };
 
     private static Snackbar scanBusySnackbar;
     private static Snackbar bootkaliPreparingSnackbar;
@@ -1556,7 +1772,7 @@ public class MainActivity extends AppCompatActivity{
 
     static void load(){
         //Load Preferences
-        Log.d("HIJACKER/load", "Loading preferences...");
+        if(debug) Log.d("HIJACKER/load", "Loading preferences...");
 
         iface = pref.getString("iface", iface);
         if(!(arch.equals("armv7l") || arch.equals("aarch64"))){
@@ -1586,8 +1802,16 @@ public class MainActivity extends AppCompatActivity{
         custom_chroot_cmd = pref.getString("custom_chroot_cmd", custom_chroot_cmd);
         cont_on_fail = pref.getBoolean("cont_on_fail", cont_on_fail);
         update_on_startup = pref.getBoolean("update_on_startup", update_on_startup);
+        monitorFabDesiredOn = pref.getBoolean(PREF_MON_FAB_DESIRED, true);
         progress.setMax(deauthWait);
         progress.setProgress(deauthWait);
+        runInHandler(new Runnable(){
+            @Override
+            public void run(){
+                if(sMonitorFab != null) sMonitorFab.setDesiredOn(monitorFabDesiredOn);
+                applyMonitorDependentsEnabledState();
+            }
+        });
     }
     static void loadAliases(){
         aliases_file = new File(data_path + "/aliases.txt");
@@ -1689,6 +1913,53 @@ public class MainActivity extends AppCompatActivity{
         notif_on = false;
         background = false;
         if(mNotificationManager!=null) mNotificationManager.cancelAll();
+        handler.removeCallbacks(monFabProbeRunnable);
+        handler.post(monFabProbeRunnable);
+        runInHandler(new Runnable(){
+            @Override
+            public void run(){
+                applyMonitorDependentsEnabledState();
+            }
+        });
+    }
+    @Override
+    protected void onPause(){
+        super.onPause();
+        handler.removeCallbacks(monFabProbeRunnable);
+    }
+
+    void setupMonitorStateFab(){
+        MonitorStateFab fab = findViewById(R.id.monitor_state_fab);
+        if(fab == null) return;
+        sMonitorFab = fab;
+        fab.setDesiredOn(monitorFabDesiredOn);
+        fab.setOnClickListener(new View.OnClickListener(){
+            @Override
+            public void onClick(View v){
+                monitorFabDesiredOn = !monitorFabDesiredOn;
+                pref_edit.putBoolean(PREF_MON_FAB_DESIRED, monitorFabDesiredOn).apply();
+                fab.setDesiredOn(monitorFabDesiredOn);
+                new Thread(() -> {
+                    if(monitorFabDesiredOn){
+                        MonitorMode.applyUserMonitorRequest(true);
+                    }else{
+                        synchronized(MON_FAB_ENFORCE_LOCK){
+                            performMonitorDesiredOffTeardownSync();
+                        }
+                    }
+                    MonitorMode.invalidateProbeCache();
+                    Boolean d = MonitorMode.probeInMonitorMode();
+                    runInHandler(() -> {
+                        monitorFabLastDetected = d;
+                        if(sMonitorFab != null) sMonitorFab.setDetected(d);
+                        applyMonitorDependentsEnabledState();
+                    });
+                }, "monFabApply").start();
+            }
+        });
+        handler.removeCallbacks(monFabProbeRunnable);
+        handler.post(monFabProbeRunnable);
+        applyMonitorDependentsEnabledState();
     }
     @Override
     protected void onStop(){
@@ -1722,6 +1993,7 @@ public class MainActivity extends AppCompatActivity{
             menu.getItem(1).setTitle(R.string.stop);
         }
         menu.getItem(3).setEnabled(false);
+        applyMonitorDependentsEnabledState();
         return true;
     }
     @Override
@@ -1915,7 +2187,7 @@ public class MainActivity extends AppCompatActivity{
     public void onAPStats(View v){ new StatsDialog().show(mFragmentManager, "StatsDialog"); }
     public void onCrack(View v){
         //Clicked crack with isolated ap
-        if(wpa_thread.isAlive()){
+        if(wpa_thread != null && wpa_thread.isAlive()){
             //Clicked stop
             stopWPA();
             Airodump.startClean(is_ap);
@@ -1986,18 +2258,22 @@ public class MainActivity extends AppCompatActivity{
         }
         Tile.filter();
         if(debug){
-            if(is_ap==null) Log.d("HIJACKER/Main", "No AP isolated");
-            else Log.d("HIJACKER/Main", "AP with MAC " + mac + " isolated");
+            if(debug){
+                if(is_ap==null) Log.d("HIJACKER/Main", "No AP isolated");
+                else Log.d("HIJACKER/Main", "AP with MAC " + mac + " isolated");
+            }
         }
     }
     static void refreshState(){
+        if(toolbar == null || progress == null) return;
         //refresh overflow icon to show what is running
         int state = Airodump.isRunning() ? 1 : 0;
         if(aireplay_running!=0) state += 2;
         if(bf || ados) state += 4;
         toolbar.setOverflowIcon(overflow[state]);
 
-        if(!(ReaverFragment.isRunning() || CrackFragment.isRunning() || wpa_thread.isAlive())){
+        boolean wpaBusy = wpa_thread != null && wpa_thread.isAlive();
+        if(!(ReaverFragment.isRunning() || CrackFragment.isRunning() || wpaBusy)){
             progress.setIndeterminate(false);
             progress.setProgress(deauthWait);
         }
@@ -2250,8 +2526,10 @@ public class MainActivity extends AppCompatActivity{
         else if(dir) ret = CHROOT_BIN_MISSING;
         else ret = CHROOT_DIR_MISSING;
 
-        Log.i("HIJACKER/chroot", "checkChroot ret=" + ret + " dir=" + dir + " bin=" + bin
-                + " chroot_dir=" + chroot_dir + " bootkali_init_bin=" + bootkali_init_bin);
+        if(debug){
+            Log.d("HIJACKER/chroot", "checkChroot ret=" + ret + " dir=" + dir + " bin=" + bin
+                    + " chroot_dir=" + chroot_dir + " bootkali_init_bin=" + bootkali_init_bin);
+        }
 
         return ret;
     }

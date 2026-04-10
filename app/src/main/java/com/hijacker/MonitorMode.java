@@ -4,19 +4,21 @@ import android.util.Log;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 
 import static com.hijacker.MainActivity.debug;
 import static com.hijacker.MainActivity.disable_monMode;
 import static com.hijacker.MainActivity.enable_monMode;
 import static com.hijacker.MainActivity.iface;
 import static com.hijacker.MainActivity.monCheckCmd;
-import static com.hijacker.Shell.getFreeShell;
-import static com.hijacker.Shell.runOne;
 
 /**
  * Wi‑Fi monitor mode for Hijacker’s capture path. Idempotency uses an explicit root shell check command
  * ({@link MainActivity#monCheckCmd}): <strong>exit status 0 means monitor mode is active</strong>, any other
  * exit code means not (or the check failed — we treat as “not sure” and still run enable/disable when needed).
+ * <p>Enable, disable, and probe run only as one-shot {@code su -mm -c} / {@code su -c} on the Android host
+ * ({@link Shell#runOneShotHostRoot} / {@link Shell#execSuCImpl}) — never NetHunter chroot prep or session.
  */
 final class MonitorMode{
 
@@ -42,7 +44,12 @@ final class MonitorMode{
         if(disable_monMode == null) return;
         String t = disable_monMode.trim();
         if(t.isEmpty()) return;
-        runOne(expandDisableCommand(t));
+        String expanded = expandDisableCommand(t);
+        String logCmd = expanded.length() > 420 ? expanded.substring(0, 420) + "…" : expanded;
+        MainActivity.logMonTeardown("disable_monMode START cmd=" + logCmd.replace('\n', ' '));
+        Shell.runOneShotHostRoot(expanded);
+        MainActivity.logMonTeardown("disable_monMode DONE | " + MainActivity.formatHostCaptureProcs()
+                + " | " + MainActivity.ipLinkOneLineRoot());
     }
 
     static void invalidateProbeCache(){
@@ -51,7 +58,29 @@ final class MonitorMode{
     }
 
     /**
-     * Run {@link MainActivity#monCheckCmd} under the pooled root shell; capture exit status of that command only.
+     * Apply monitor on/off from the FAB (host one-shot {@code su} only). Does not log teardown lines.
+     */
+    static void applyUserMonitorRequest(boolean wantMonitorOn){
+        if(wantMonitorOn){
+            if(enable_monMode == null || enable_monMode.trim().isEmpty()){
+                return;
+            }
+            Shell.runOneShotHostRoot(enable_monMode);
+        }else{
+            if(disable_monMode == null){
+                return;
+            }
+            String t = disable_monMode.trim();
+            if(t.isEmpty()){
+                return;
+            }
+            Shell.runOneShotHostRoot(expandDisableCommand(t));
+        }
+        invalidateProbeCache();
+    }
+
+    /**
+     * Run {@link MainActivity#monCheckCmd} as one-shot host {@code su -c} (see class javadoc).
      *
      * @return {@code true} if exit 0 (in monitor), {@code false} if non-zero, {@code null} if no command or parse error
      */
@@ -66,25 +95,33 @@ final class MonitorMode{
             probeCacheInMon = null;
             return null;
         }
-        Shell shell = getFreeShell();
+        Process p = null;
         try{
             String end = "HJ_MCHK_" + System.nanoTime();
             /*
              * Run user check, then always print exit code (do not use && so a failing check still prints $?).
              */
-            shell.run(monCheckCmd.trim() + "; echo HJEXIT_$?; echo " + end);
-            BufferedReader out = shell.getShell_out();
+            String fullCmd = monCheckCmd.trim() + "; echo HJEXIT_$?; echo " + end;
+            p = Shell.execSuCImpl(fullCmd);
+            if(p == null){
+                lastMonCheckExit = Integer.MIN_VALUE;
+                probeCacheAtMs = now;
+                probeCacheInMon = null;
+                return null;
+            }
             Integer exitParsed = null;
-            String line;
-            while(true){
-                line = out.readLine();
-                if(line == null) break;
-                if(line.equals(end)) break;
-                if(line.startsWith("HJEXIT_")){
-                    try{
-                        exitParsed = Integer.parseInt(line.substring("HJEXIT_".length()).trim());
-                    }catch(NumberFormatException ignored){
-                        exitParsed = null;
+            try(BufferedReader out = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))){
+                String line;
+                while(true){
+                    line = out.readLine();
+                    if(line == null) break;
+                    if(line.equals(end)) break;
+                    if(line.startsWith("HJEXIT_")){
+                        try{
+                            exitParsed = Integer.parseInt(line.substring("HJEXIT_".length()).trim());
+                        }catch(NumberFormatException ignored){
+                            exitParsed = null;
+                        }
                     }
                 }
             }
@@ -106,18 +143,28 @@ final class MonitorMode{
             probeCacheInMon = null;
             return null;
         }finally{
-            shell.done();
+            if(p != null){
+                try{
+                    p.waitFor();
+                }catch(InterruptedException e){
+                    Thread.currentThread().interrupt();
+                }
+                p.destroy();
+            }
         }
     }
 
     static void ensureMonitorModeBeforeCapture(){
+        if(enable_monMode == null || enable_monMode.trim().isEmpty()){
+            return;
+        }
         Boolean inMon = probeInMonitorMode();
         if(Boolean.TRUE.equals(inMon)){
             if(debug) Log.d("HIJACKER/Mon", "mon_check exit 0; skip enable_monMode");
             return;
         }
         if(debug) Log.d("HIJACKER/Mon", "enable_monMode (inMon=" + inMon + " exit=" + lastMonCheckExit + ')');
-        runOne(enable_monMode);
+        Shell.runOneShotHostRoot(enable_monMode);
         invalidateProbeCache();
     }
 

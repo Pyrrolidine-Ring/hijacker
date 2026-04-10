@@ -26,12 +26,14 @@ import android.widget.AdapterView;
 import android.widget.Button;
 import android.widget.ListView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import static com.hijacker.AP.WEP;
 import static com.hijacker.AP.WPA;
 import static com.hijacker.AP.WPA2;
 import static com.hijacker.MainActivity.FRAGMENT_AIRODUMP;
 import static com.hijacker.MainActivity.currentFragment;
+import static com.hijacker.MainActivity.isMonitorDependentsEnabled;
 import static com.hijacker.MainActivity.isolate;
 import static com.hijacker.MainActivity.mFragmentManager;
 import static com.hijacker.MainActivity.menu;
@@ -77,6 +79,10 @@ public class IsolatedFragment extends Fragment{
         listview.setOnItemClickListener(new AdapterView.OnItemClickListener(){
             @Override
             public void onItemClick(AdapterView<?> adapterView, final View v, int i, long l){
+                if(!isMonitorDependentsEnabled()){
+                    Toast.makeText(getActivity(), R.string.monitor_fab_required, Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 Tile.tiles.get(i).device.getPopupMenu(getActivity(), v).show();
             }
         });
@@ -103,11 +109,26 @@ public class IsolatedFragment extends Fragment{
         refreshDrawer();
         thread = new Thread(runnable);
         thread.start();
-        ((Button)fragmentView.findViewById(R.id.crack)).setText(wpa_thread.isAlive() ? R.string.stop : R.string.crack);
-        fragmentView.findViewById(R.id.crack).setEnabled(is_ap.sec==WPA || is_ap.sec==WPA2 || is_ap.sec==WEP);
+        boolean wpaRun = wpa_thread != null && wpa_thread.isAlive();
+        ((Button)fragmentView.findViewById(R.id.crack)).setText(wpaRun ? R.string.stop : R.string.crack);
+        boolean monOk = isMonitorDependentsEnabled();
+        fragmentView.findViewById(R.id.crack).setEnabled((is_ap.sec==WPA || is_ap.sec==WPA2 || is_ap.sec==WEP) && (monOk || wpaRun));
         ((Button)fragmentView.findViewById(R.id.dos)).setText(MDKFragment.ados ? R.string.stop : R.string.dos);
+        fragmentView.findViewById(R.id.dos).setEnabled(monOk || MDKFragment.ados);
+        ListView listview = (ListView)fragmentView.findViewById(R.id.listview);
+        if(listview != null) listview.setEnabled(monOk);
         runInHandler(refreshRunnable);
         menu.findItem(R.id.reset).setVisible(false);
+    }
+
+    void applyMonFabGating(){
+        if(fragmentView == null || is_ap == null) return;
+        boolean monOk = isMonitorDependentsEnabled();
+        boolean wpaRun = wpa_thread != null && wpa_thread.isAlive();
+        fragmentView.findViewById(R.id.crack).setEnabled((is_ap.sec==WPA || is_ap.sec==WPA2 || is_ap.sec==WEP) && (monOk || wpaRun));
+        fragmentView.findViewById(R.id.dos).setEnabled(monOk || MDKFragment.ados);
+        ListView listview = (ListView)fragmentView.findViewById(R.id.listview);
+        if(listview != null) listview.setEnabled(monOk);
     }
     @Override
     public void onPause(){

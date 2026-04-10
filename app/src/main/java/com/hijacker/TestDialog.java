@@ -54,7 +54,7 @@ import static com.hijacker.MainActivity.runInHandler;
 import static com.hijacker.MainActivity.status;
 import static com.hijacker.MainActivity.stop;
 import static com.hijacker.Shell.execSuC;
-import static com.hijacker.Shell.runOne;
+import static com.hijacker.Shell.runOneShotHostRoot;
 
 public class TestDialog extends DialogFragment {
     static final int TEST_WAIT = 500;
@@ -91,7 +91,7 @@ public class TestDialog extends DialogFragment {
                     }
                 });
                 Log.d("HIJACKER/test_thread", cmdMonMode);
-                runOne(cmdMonMode);
+                runOneShotHostRoot(cmdMonMode);
                 Thread.sleep(500);
                 runInHandler(new Runnable(){        //stop everything and turn on monitor mode
                     @Override
