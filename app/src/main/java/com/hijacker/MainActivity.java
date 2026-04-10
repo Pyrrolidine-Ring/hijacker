@@ -184,7 +184,7 @@ public class MainActivity extends AppCompatActivity{
     static boolean toolsFromNethunterChroot = false;
     //Preferences - Defaults are in strings.xml
     static String iface, prefix, airodump_dir, aireplay_dir, aircrack_dir, mdk3bf_dir, mdk3dos_dir, reaver_dir, cap_dir, chroot_dir,
-            enable_monMode, disable_monMode, custom_chroot_cmd;
+            enable_monMode, disable_monMode, monCheckCmd, custom_chroot_cmd;
 
     /**
      * Prefix for {@code su -c} / {@link Shell#execSuC} tool commands. Uses {@code env LD_PRELOAD=...}
@@ -621,6 +621,7 @@ public class MainActivity extends AppCompatActivity{
             cap_dir = getString(R.string.cap_dir);
             enable_monMode = getString(R.string.enable_monMode);
             disable_monMode = getString(R.string.disable_monMode);
+            monCheckCmd = getString(R.string.mon_check_default);
             enable_on_airodump = Boolean.parseBoolean(getString(R.string.enable_on_airodump));
             deauthWait = Integer.parseInt(getString(R.string.deauthWait));
             show_notif = Boolean.parseBoolean(getString(R.string.show_notif));
@@ -1543,6 +1544,7 @@ public class MainActivity extends AppCompatActivity{
         cap_dir = pref.getString("cap_dir", cap_dir);
         enable_monMode = pref.getString("enable_monMode", enable_monMode);
         disable_monMode = pref.getString("disable_monMode", disable_monMode);
+        monCheckCmd = pref.getString("mon_check", monCheckCmd);
         enable_on_airodump = pref.getBoolean("enable_on_airodump", enable_on_airodump);
         show_notif = pref.getBoolean("show_notif", show_notif);
         show_details = pref.getBoolean("show_details", show_details);

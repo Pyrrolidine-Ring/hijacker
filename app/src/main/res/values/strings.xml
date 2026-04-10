@@ -366,13 +366,19 @@
     <string name="mm2_sum">Command to disable monitor mode (leave blank if none)</string>
     <string name="mm2_desc">Command to disable monitor mode specific to your interface. Will be run AS ROOT when the app is being killed.</string>
 
+    <string name="mon_check_default" translatable="false"><![CDATA[[ "$(cat /sys/module/wlan/parameters/con_mode 2>/dev/null)" = 4 ]]]></string>
+    <string name="mon_check_title">Mon check</string>
+    <string name="mon_check_sum">Shell: exit 0 = monitor mode on (used to skip redundant enable/disable)</string>
+    <string name="mon_check_desc">One root shell command. Exit status 0 means the interface is in monitor mode; any other exit means it is not. Leave empty to always run enable/disable (no idempotent skip).</string>
+
     <string name="enable_on_airodump_title">Enable on Airodump start</string>
-    <string name="enable_on_airodump_sum">Before each airodump spawn, ensure monitor mode (idempotent: skips if sysfs con_mode already matches your enable command)</string>
-    <string name="con_mode_probe_title">con_mode (sysfs read)</string>
-    <string name="con_mode_probe_sum_placeholder">Reading…</string>
-    <string name="con_mode_probe_unavailable">No sysfs path parsed from your Enable Monitor Mode command — Hijacker always runs that command before capture.</string>
-    <string name="con_mode_probe_fmt">%1$s → %2$d (expected monitor value from your command: %3$d)</string>
-    <string name="con_mode_probe_unreadable">%1$s — could not read (root or permissions)</string>
+    <string name="enable_on_airodump_sum">Before each airodump spawn, run Mon check; skip enable if it exits 0</string>
+    <string name="mon_probe_title">Mon check result</string>
+    <string name="mon_probe_reading">Running…</string>
+    <string name="mon_probe_none">No Mon check command — enable always runs before capture</string>
+    <string name="mon_probe_exit0">Exit 0 — reads as monitor mode (enable would be skipped)</string>
+    <string name="mon_probe_exit_n">Exit %d — not monitor mode (enable would run)</string>
+    <string name="mon_probe_error">Could not read exit status (root shell)</string>
 
     <!-- Tools -->
     <string name="tools">Tools</string>

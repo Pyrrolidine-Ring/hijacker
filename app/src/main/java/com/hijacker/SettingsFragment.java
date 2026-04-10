@@ -197,31 +197,32 @@ public class SettingsFragment extends PreferenceFragment {
         super.onResume();
         currentFragment = FRAGMENT_SETTINGS;
         refreshDrawer();
-        final Preference conProbe = findPreference("con_mode_probe_status");
-        if(conProbe != null){
-            conProbe.setSummary(getString(R.string.con_mode_probe_sum_placeholder));
+        final Preference monProbe = findPreference("mon_probe_status");
+        if(monProbe != null){
+            monProbe.setSummary(getString(R.string.mon_probe_reading));
             new Thread(new Runnable(){
                 @Override
                 public void run(){
                     if(getActivity() == null) return;
                     MonitorMode.invalidateProbeCache();
                     final String summary;
-                    String path = MonitorMode.sysfsProbePath();
-                    if(path == null){
-                        summary = getString(R.string.con_mode_probe_unavailable);
+                    if(MainActivity.monCheckCmd == null || MainActivity.monCheckCmd.trim().isEmpty()){
+                        summary = getString(R.string.mon_probe_none);
                     }else{
-                        Integer v = MonitorMode.probeConModeValue();
-                        int want = MonitorMode.expectedMonitorConModeValue();
-                        if(v != null){
-                            summary = getString(R.string.con_mode_probe_fmt, path, v, want);
+                        MonitorMode.probeInMonitorMode();
+                        int ex = MonitorMode.lastMonCheckExit;
+                        if(ex == Integer.MIN_VALUE){
+                            summary = getString(R.string.mon_probe_error);
+                        }else if(ex == 0){
+                            summary = getString(R.string.mon_probe_exit0);
                         }else{
-                            summary = getString(R.string.con_mode_probe_unreadable, path);
+                            summary = getString(R.string.mon_probe_exit_n, ex);
                         }
                     }
                     runInHandler(new Runnable(){
                         @Override
                         public void run(){
-                            Preference p = findPreference("con_mode_probe_status");
+                            Preference p = findPreference("mon_probe_status");
                             if(p != null) p.setSummary(summary);
                         }
                     });

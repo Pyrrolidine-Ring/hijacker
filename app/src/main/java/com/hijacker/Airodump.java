@@ -286,7 +286,7 @@ class Airodump{
      * After {@link MainActivity#main()}: {@link MainActivity#main()} already ran
      * {@link MonitorMode#ensureMonitorModeBeforeCapture()} and {@link #stop(boolean)}. No leading stop;
      * before spawn, {@link MonitorMode#ensureMonitorModeBeforeCapture()} runs again only if
-     * {@link MainActivity#enable_on_airodump} — sysfs probe makes that a no-op when still in monitor mode.
+     * {@link MainActivity#enable_on_airodump} — {@link MonitorMode} runs Mon check; exit 0 skips redundant enable.
      */
     static void startAfterMainStopped(){
         startInner(false);

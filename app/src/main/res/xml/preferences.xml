@@ -103,16 +103,25 @@
             android:title="@string/mm2_title"
             android:key="disable_monMode"
             android:defaultValue="@string/disable_monMode" />
+        <EditTextPreference
+            android:defaultValue="@string/mon_check_default"
+            android:dialogMessage="@string/mon_check_desc"
+            android:dialogTitle="@string/mon_check_title"
+            android:key="mon_check"
+            android:selectAllOnFocus="true"
+            android:singleLine="false"
+            android:summary="@string/mon_check_sum"
+            android:title="@string/mon_check_title" />
         <SwitchPreference
             android:defaultValue="true"
             android:key="enable_on_airodump"
             android:summary="@string/enable_on_airodump_sum"
             android:title="@string/enable_on_airodump_title" />
         <Preference
-            android:key="con_mode_probe_status"
+            android:key="mon_probe_status"
             android:selectable="false"
-            android:summary="@string/con_mode_probe_sum_placeholder"
-            android:title="@string/con_mode_probe_title" />
+            android:summary="@string/mon_probe_reading"
+            android:title="@string/mon_probe_title" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/tools">
         <Preference
