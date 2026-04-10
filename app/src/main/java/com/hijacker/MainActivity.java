@@ -1070,6 +1070,8 @@ public class MainActivity extends AppCompatActivity{
                 }
             }
 
+            mergeUserOuiCaptureFile();
+
             boolean storageReadable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                     || ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.READ_EXTERNAL_STORAGE)==PackageManager.PERMISSION_GRANTED;
             if(storageReadable){
@@ -2008,12 +2010,68 @@ public class MainActivity extends AppCompatActivity{
         }
         actionBar.setTitle(mPlanetTitles[currentFragment]);
     }
-    static String getManuf(String mac){
-        mac = trimMac(mac).toUpperCase(Locale.US);
+    static String getManuf(String macWithColons){
+        String oui = trimMac(macWithColons).toUpperCase(Locale.US);
         if(manufHashMap==null) return "Unknown Manufacturer";
-        String manuf = manufHashMap.get(mac);
-        if(manuf==null) return "Unknown Manufacturer";
-        else return manuf;
+        String manuf = manufHashMap.get(oui);
+        if(manuf==null){
+            MacVendorFallback.scheduleLookup(oui, macWithColons);
+            return "Unknown Manufacturer";
+        }
+        return manuf;
+    }
+
+    /** Append-only cache under app files dir (not the asset); merged at startup. */
+    static void mergeUserOuiCaptureFile(){
+        if(path == null || manufHashMap == null) return;
+        File ext = new File(path, "oui.txt");
+        if(!ext.isFile()) return;
+        try(BufferedReader br = new BufferedReader(new FileReader(ext))){
+            String line;
+            while((line = br.readLine()) != null){
+                int sc = line.indexOf(';');
+                if(sc < 6) continue;
+                String mac = line.substring(0, sc).trim().toUpperCase(Locale.US);
+                if(mac.length() != 6 || !mac.matches("[0-9A-Fa-f]+")) continue;
+                String name = line.substring(sc + 1).trim();
+                if(!name.isEmpty()){
+                    manufHashMap.put(mac, name);
+                }
+            }
+        }catch(IOException e){
+            Log.e("HIJACKER/manuf", "mergeUserOuiCaptureFile: " + e);
+        }
+    }
+
+    static void applyMacVendorLookupResult(String ouiUpper, String vendor){
+        if(manufHashMap == null || path == null) return;
+        synchronized(manufHashMap){
+            manufHashMap.put(ouiUpper, vendor);
+        }
+        try(FileWriter fw = new FileWriter(new File(path, "oui.txt"), true)){
+            fw.write(ouiUpper + ";" + vendor + '\n');
+        }catch(IOException e){
+            Log.e("HIJACKER/manuf", "append oui.txt: " + e);
+        }
+        for(AP ap : AP.APs){
+            if(ouiUpper.equals(Device.trimMac(ap.mac).toUpperCase(Locale.US))){
+                ap.manuf = vendor;
+                ap.upperRight = vendor;
+            }
+        }
+        for(ST st : ST.STs){
+            if(ouiUpper.equals(Device.trimMac(st.mac).toUpperCase(Locale.US))){
+                st.manuf = vendor;
+                st.upperRight = vendor;
+            }
+        }
+        runInHandler(new Runnable(){
+            @Override
+            public void run(){
+                if(adapter != null) adapter.notifyDataSetChanged();
+                Tile.onCountsChanged();
+            }
+        });
     }
     static String getLastLine(BufferedReader out, String end){
         //Returns the last line printed in out BEFORE end. If no other line is present, end is returned.
