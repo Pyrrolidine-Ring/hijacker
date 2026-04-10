@@ -83,6 +83,7 @@ import java.net.URL;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -171,6 +172,8 @@ public class MainActivity extends AppCompatActivity{
     static FileWriter aliases_in;
     static final HashMap<String, String> aliases = new HashMap<>();
     static HashMap<String, String> manufHashMap;
+    /** Bump when {@code assets/oui.txt} changes so cached {@code manuf.db} is rebuilt. */
+    private static final int MANUF_ASSET_VERSION = 2;
     //App and device info
     static String versionName, deviceModel;
     static int versionCode;
@@ -994,6 +997,11 @@ public class MainActivity extends AppCompatActivity{
             publishProgress(getString(R.string.loading_manuf_db));
             manufHashMap = new HashMap<>();
             File db = new File(manufDBFile);
+            if(db.exists() && pref.getInt("manuf_asset_version", 0) < MANUF_ASSET_VERSION){
+                if(!db.delete()){
+                    Log.e("HIJACKER/SetupTask", "Could not delete stale manufacturer database");
+                }
+            }
             if(!db.exists()){
                 //Database has not been created
                 try{
@@ -1007,17 +1015,26 @@ public class MainActivity extends AppCompatActivity{
                         FileWriter in = new FileWriter(db);
 
                         //Load data from oui.txt and write to the new database file
+                        final String base16Marker = "(base 16)";
                         String buffer = out.readLine();
                         while(buffer!=null){
-                            if(buffer.length()<18 || !buffer.contains("(base 16)")){
+                            String line = buffer.trim();
+                            if(line.length() < 18 || !line.contains(base16Marker)){
                                 buffer = out.readLine();
                                 continue;
                             }
-
-                            String mac = buffer.substring(0, 6);
-                            String manuf = buffer.substring(22);
+                            if(!line.substring(0, 6).matches("[0-9A-Fa-f]{6}")){
+                                buffer = out.readLine();
+                                continue;
+                            }
+                            int m = line.indexOf(base16Marker);
+                            String manuf = line.substring(m + base16Marker.length()).trim();
+                            if(manuf.isEmpty()){
+                                buffer = out.readLine();
+                                continue;
+                            }
+                            String mac = line.substring(0, 6).toUpperCase(Locale.US);
                             if(manufHashMap.get(mac)==null){
-                                //Write to file only if it was added to the AVL (it's unique)
                                 manufHashMap.put(mac, manuf);
                                 in.write(mac + ";" + manuf + '\n');
                             }
@@ -1026,6 +1043,7 @@ public class MainActivity extends AppCompatActivity{
                         }
                         in.close();
                         out.close();
+                        pref_edit.putInt("manuf_asset_version", MANUF_ASSET_VERSION).apply();
                         if(debug) Log.d("HIJACKER/SetupTask", "Manufacturer database built");
                     }
                 }catch(IOException e){
@@ -1041,7 +1059,7 @@ public class MainActivity extends AppCompatActivity{
 
                     String buffer = out.readLine();
                     while(buffer!=null){
-                        String mac = buffer.substring(0, buffer.indexOf(';'));
+                        String mac = buffer.substring(0, buffer.indexOf(';')).toUpperCase(Locale.US);
                         String manuf = buffer.substring(buffer.indexOf(';')+1);
                         manufHashMap.put(mac, manuf);
                         buffer = out.readLine();
@@ -1991,7 +2009,7 @@ public class MainActivity extends AppCompatActivity{
         actionBar.setTitle(mPlanetTitles[currentFragment]);
     }
     static String getManuf(String mac){
-        mac = trimMac(mac);
+        mac = trimMac(mac).toUpperCase(Locale.US);
         if(manufHashMap==null) return "Unknown Manufacturer";
         String manuf = manufHashMap.get(mac);
         if(manuf==null) return "Unknown Manufacturer";
