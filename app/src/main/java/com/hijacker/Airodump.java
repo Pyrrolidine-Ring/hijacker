@@ -76,6 +76,8 @@ class Airodump{
      */
     /** Bumped on every {@link #stop(boolean)} and each {@link #start()} so stale workers exit after blocking in {@code execSuC}/prepare. */
     private static volatile int airodumpWorkerEpoch = 0;
+    /** One-shot: next {@link #startInner} worker emits extra {@code HIJACKER/nhWatch} logs (NH Watch AP path). */
+    private static volatile boolean nhWatchTraceNextWorker;
 
     private static void pumpAirodumpUiStream(InputStream rawIn, int layout, int workerEpoch) throws IOException{
         InputStreamReader isr = new InputStreamReader(rawIn, StandardCharsets.UTF_8);
@@ -290,7 +292,28 @@ class Airodump{
         startInner(false, false);
     }
 
+    /**
+     * NetHunter Watch AP only: caller already called {@link #stop(boolean)} (and typically waited on the main
+     * {@link android.os.Handler}). Replaces {@link #startClean(AP)} here to avoid {@code reset()}'s stop plus
+     * {@link #start()}'s leading stop stacking with that teardown (NH {@code killall}/{@code su} before
+     * {@code execSuC}). Uses {@code startInner(false, false)} like {@link #startAfterMainStopped()}: do not
+     * run {@code enable_monMode} again before chroot {@code execSuC} — the list scan already had the iface in
+     * monitor mode and a second {@code runOne} here matched short-lived NH pipelines (exit 0 / EOF).
+     */
+    static void nhWatchRestartAfterStop(AP ap){
+        Log.d("HIJACKER/nhWatch", "nhWatchRestartAfterStop enter bssid=" + ap.mac + " ch=" + ap.ch
+                + " isRunning=" + isRunning() + " epoch=" + airodumpWorkerEpoch + " iface=" + iface);
+        clearScanOptions();
+        setAP(ap);
+        Log.d("HIJACKER/nhWatch", "nhWatchRestartAfterStop after setAP channel=" + channel + " mac=" + mac
+                + " spawn=startInner(false,false) no pre-exec mon (same idea as startAfterMainStopped)");
+        nhWatchTraceNextWorker = true;
+        startInner(false, false);
+    }
+
     private static void startInner(boolean leadingStop, boolean runEnableMonStep){
+        final boolean nhWatchWorkerTrace = nhWatchTraceNextWorker;
+        nhWatchTraceNextWorker = false;
         // Entire argv tail must be inside one cmdAirodump() call so NetHunter chroot's
         // bash -c '…' single-quoted string is not closed before iface (see HIJACKER/Airodump.start log).
         StringBuilder tail = new StringBuilder("--update 1 --berlin 1 ");
@@ -302,7 +325,12 @@ class Airodump{
         tail.append(iface);
         String cmd = cmdAirodump(tail.toString());
 
-        if(runEnableMonStep && enable_on_airodump) runOne(enable_monMode);
+        if(runEnableMonStep && enable_on_airodump){
+            if(nhWatchWorkerTrace){
+                Log.d("HIJACKER/nhWatch", "startInner: runOne(enable_monMode) before worker");
+            }
+            runOne(enable_monMode);
+        }
         if(leadingStop){
             stop(false);
         }
@@ -316,6 +344,25 @@ class Airodump{
                 ? 0L
                 : System.currentTimeMillis() + 14000L;
         scheduleChrootFirstOutputDeadline();
+        /*
+         * Post Stop toolbar/snackbar before starting the worker. If the worker exits very quickly (NH
+         * pipeline EOF), its finally{} posts Start; a Stop runnable queued after worker.start() would run
+         * after that and leave the menu stuck on Stop while {@link #running} is false (e.g. NH Watch).
+         */
+        runInHandler(new Runnable(){
+            @Override
+            public void run(){
+                if(menu!=null){
+                    menu.getItem(1).setIcon(R.drawable.stop_drawable);
+                    menu.getItem(1).setTitle(R.string.stop);
+                }
+                if(toolsFromNethunterChroot){
+                    MainActivity.showScanBusySnackbar(R.string.airodump_chroot_starting);
+                }
+                refreshState();
+                notification();
+            }
+        });
         new Thread(new Runnable(){
             @Override
             public void run(){
@@ -334,6 +381,10 @@ class Airodump{
                      * backpressure deadlock, shared BufferedReader, TTY redraws).
                      */
                     Log.i("HIJACKER/autostart", "Airodump worker execSuC begin epoch=" + workerEpoch + " nhChroot=" + toolsFromNethunterChroot + " leadingStop=" + leadingStop);
+                    if(nhWatchWorkerTrace){
+                        Log.d("HIJACKER/nhWatch", "worker execSuC begin epoch=" + workerEpoch + " layout=" + layout
+                                + " channel=" + channel + " mac=" + mac + " iface=" + iface);
+                    }
                     Process process = execSuC(final_cmd);
                     if(workerEpoch != airodumpWorkerEpoch){
                         Log.w("HIJACKER/autostart", "Airodump worker discarding process (stale epoch) mine=" + workerEpoch + " current=" + airodumpWorkerEpoch);
@@ -347,10 +398,18 @@ class Airodump{
                     Log.i("HIJACKER/autostart", "Airodump pump exit epoch=" + workerEpoch + " running=" + isRunning()
                             + " epochMatch=" + (workerEpoch == airodumpWorkerEpoch)
                             + " (if running+match, stream hit EOF — child exited or closed stdout)");
+                    if(nhWatchWorkerTrace){
+                        Log.d("HIJACKER/nhWatch", "worker pump exit epoch=" + workerEpoch
+                                + " running=" + isRunning() + " epochMatch=" + (workerEpoch == airodumpWorkerEpoch)
+                                + " chrootStreamLatched=" + isChrootStreamLatched());
+                    }
                     if(workerEpoch == airodumpWorkerEpoch){
                         try{
                             int exitCode = process.waitFor();
                             Log.i("HIJACKER/autostart", "Airodump su/chroot pipeline waitFor exitCode=" + exitCode);
+                            if(nhWatchWorkerTrace){
+                                Log.d("HIJACKER/nhWatch", "worker waitFor exitCode=" + exitCode);
+                            }
                         }catch(InterruptedException ie){
                             Thread.currentThread().interrupt();
                             Log.w("HIJACKER/autostart", "Airodump process.waitFor interrupted");
@@ -392,20 +451,6 @@ class Airodump{
             cap_thread = new Thread(cap_runnable);
             cap_thread.start();
         }else capFile = null;
-        runInHandler(new Runnable(){
-            @Override
-            public void run(){
-                if(menu!=null){
-                    menu.getItem(1).setIcon(R.drawable.stop_drawable);
-                    menu.getItem(1).setTitle(R.string.stop);
-                }
-                if(toolsFromNethunterChroot){
-                    MainActivity.showScanBusySnackbar(R.string.airodump_chroot_starting);
-                }
-                refreshState();
-                notification();
-            }
-        });
     }
 
     static void stop(){
@@ -481,6 +526,11 @@ class Airodump{
     }
     static boolean isRunning(){
         return running;
+    }
+
+    /** Debug only (e.g. {@code HIJACKER/nhWatch}): current {@link #airodumpWorkerEpoch}. */
+    static int peekWorkerEpochForDebug(){
+        return airodumpWorkerEpoch;
     }
 
     /** NetHunter watchdog: first stdout line seen — do not use host {@code pidof} as ground truth. */
