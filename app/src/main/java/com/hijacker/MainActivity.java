@@ -535,9 +535,12 @@ public class MainActivity extends AppCompatActivity{
         custom_action_adapter.setNotifyOnChange(true);
         file_explorer_adapter = new FileExplorerAdapter();
         file_explorer_adapter.setNotifyOnChange(true);
-        setContentView(R.layout.activity_main);
-        /* Target SDK 35 defaults to edge-to-edge; keep content below status bar (toolbar was drawing behind it). */
+        /* Before setContentView so the first layout pass uses non–edge-to-edge insets (SDK 35). */
         WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
+        if(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q){
+            getWindow().setStatusBarContrastEnforced(true);
+        }
+        setContentView(R.layout.activity_main);
         setSupportActionBar((Toolbar) findViewById(R.id.my_toolbar));
 
         new SetupTask().executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);

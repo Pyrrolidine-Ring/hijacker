@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Temporary opt-out of mandatory edge-to-edge on API 35+ (see base theme for opaque bars). -->
+    <style name="ThemeAppCompatNoActionBarHoloBlue" parent="ThemeAppCompatNoActionBarHoloBlue.Base">
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>

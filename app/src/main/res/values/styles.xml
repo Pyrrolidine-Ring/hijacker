@@ -9,10 +9,17 @@
         <item name="android:windowBackground">?android:attr/colorBackground</item>
     </style>
 
-    <style name="ThemeAppCompatNoActionBarHoloBlue" parent="Theme.AppCompat.NoActionBar" >
+    <style name="ThemeAppCompatNoActionBarHoloBlue.Base" parent="Theme.AppCompat.NoActionBar" >
         <item name="colorAccent">@android:color/holo_blue_dark</item>
         <item name="android:windowBackground">?android:attr/colorBackground</item>
+        <!-- Opaque system bars; matches toolbar (colorPrimary). Target 35 otherwise defaults to transparent + edge-to-edge. -->
+        <item name="android:statusBarColor">@color/colorPrimary</item>
+        <item name="android:navigationBarColor">@color/colorPrimary</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:windowTranslucentStatus">false</item>
+        <item name="android:windowTranslucentNavigation">false</item>
     </style>
+    <style name="ThemeAppCompatNoActionBarHoloBlue" parent="ThemeAppCompatNoActionBarHoloBlue.Base" />
 
     <dimen name="actionBarIconSize">48dp</dimen>
 </resources>
