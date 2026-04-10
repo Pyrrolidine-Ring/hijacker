@@ -27,6 +27,8 @@ import android.os.Environment;
 import android.os.Looper;
 import android.preference.Preference;
 import android.preference.PreferenceFragment;
+import android.widget.Toast;
+
 import java.io.File;
 
 import static com.hijacker.MainActivity.FRAGMENT_SETTINGS;
@@ -62,6 +64,19 @@ public class SettingsFragment extends PreferenceFragment {
             }
             if(!arch.equals("aarch64")) findPreference("prefix").setEnabled(true);
         }
+
+        findPreference("resolve_pending_oui").setOnPreferenceClickListener(new Preference.OnPreferenceClickListener(){
+            @Override
+            public boolean onPreferenceClick(Preference preference){
+                int n = MacVendorFallback.getPendingCount();
+                if(n == 0){
+                    Toast.makeText(getActivity(), R.string.resolve_oui_none_pending, Toast.LENGTH_SHORT).show();
+                    return true;
+                }
+                new ResolveOuiDialog().show(mFragmentManager, "ResolveOuiDialog");
+                return true;
+            }
+        });
 
         findPreference("test_tools").setOnPreferenceClickListener(new Preference.OnPreferenceClickListener() {
             @Override
@@ -192,11 +207,21 @@ public class SettingsFragment extends PreferenceFragment {
             }
         });
     }
+    /** Called from {@link ResolveOuiDialog} after a batch finishes. */
+    public void refreshPendingOuiSummary(){
+        Preference p = findPreference("resolve_pending_oui");
+        if(p != null){
+            int n = MacVendorFallback.getPendingCount();
+            p.setSummary(getString(R.string.resolve_pending_oui_count, n) + "\n" + getString(R.string.resolve_pending_oui_sum));
+        }
+    }
+
     @Override
     public void onResume() {
         super.onResume();
         currentFragment = FRAGMENT_SETTINGS;
         refreshDrawer();
+        refreshPendingOuiSummary();
         final Preference monProbe = findPreference("mon_probe_status");
         if(monProbe != null){
             monProbe.setSummary(getString(R.string.mon_probe_reading));

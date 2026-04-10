@@ -1071,6 +1071,7 @@ public class MainActivity extends AppCompatActivity{
             }
 
             mergeUserOuiCaptureFile();
+            MacVendorFallback.loadPendingFromDisk();
 
             boolean storageReadable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                     || ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.READ_EXTERNAL_STORAGE)==PackageManager.PERMISSION_GRANTED;
@@ -2015,7 +2016,7 @@ public class MainActivity extends AppCompatActivity{
         if(manufHashMap==null) return "Unknown Manufacturer";
         String manuf = manufHashMap.get(oui);
         if(manuf==null){
-            MacVendorFallback.scheduleLookup(oui, macWithColons);
+            MacVendorFallback.recordUnknownOui(oui, macWithColons);
             return "Unknown Manufacturer";
         }
         return manuf;

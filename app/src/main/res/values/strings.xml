@@ -219,6 +219,16 @@
     <string name="checking_permissions">Checking permissions…</string>
     <string name="loading_manuf_db">Loading manufacturer database…</string>
     <string name="building_manuf_db">Building manufacturer database…</string>
+    <string name="resolve_pending_oui_title">Resolve unknown vendors</string>
+    <string name="resolve_pending_oui_sum">Look up cached OUIs via macvendors.com (when online). One request per second; 1000/day limit.</string>
+    <string name="resolve_pending_oui_count">%d OUI(s) queued (saved while scanning offline)</string>
+    <string name="resolve_oui_progress_fmt">%1$d / %2$d — %3$s\n%4$s</string>
+    <string name="resolve_oui_starting">Starting…</string>
+    <string name="resolve_oui_done">Done. Resolved: %1$d · Not found: %2$d · Already known: %3$d · Stopped (daily cap): %4$d%5$s</string>
+    <string name="resolve_oui_cancelled_suffix">\n(cancelled)</string>
+    <string name="resolve_oui_none_pending">No unknown OUIs are queued.</string>
+    <string name="resolve_oui_offline">No network connection.</string>
+    <string name="resolve_oui_busy">A resolve is already running.</string>
     <string name="deleting_bug_report">Deleting old bug report…</string>
     <string name="checking_for_updates">Checking for updates…</string>
     <string name="starting_hijacker">Starting Hijacker…</string>

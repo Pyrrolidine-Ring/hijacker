@@ -23,6 +23,10 @@
             android:key="debug"
             android:summary="@string/debug_sum"
             android:title="@string/debug_title" />
+        <Preference
+            android:key="resolve_pending_oui"
+            android:summary="@string/resolve_pending_oui_sum"
+            android:title="@string/resolve_pending_oui_title" />
         <EditTextPreference
             android:defaultValue="@string/prefix"
             android:selectAllOnFocus="true"
