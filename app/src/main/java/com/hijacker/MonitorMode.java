@@ -116,4 +116,16 @@ final class MonitorMode{
         runOne(disable_monMode);
         invalidateProbeCache();
     }
+
+    /**
+     * After killing airodump, always run {@link MainActivity#disable_monMode} when configured.
+     * {@link #ensureDisabledForExit()} can skip when {@code mon_check} exits non-zero even though the
+     * driver is still in monitor mode or the netdev is gone — leaving {@code wlan0} missing until reboot.
+     */
+    static void ensureDisabledAfterAirodumpStop(){
+        if(disable_monMode == null || disable_monMode.trim().isEmpty()) return;
+        if(debug) Log.d("HIJACKER/Mon", "restore managed mode after airodump stop");
+        runOne(disable_monMode.trim());
+        invalidateProbeCache();
+    }
 }

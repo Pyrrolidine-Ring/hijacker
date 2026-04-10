@@ -1675,7 +1675,7 @@ public class MainActivity extends AppCompatActivity{
         stop(PROCESS_MDK_DOS);
         stop(PROCESS_AIRCRACK);
         stop(PROCESS_REAVER);
-        MonitorMode.ensureDisabledForExit();
+        MonitorMode.ensureDisabledAfterAirodumpStop();
         RootFile.finish();
         Shell.exitAll();
         stopService(new Intent(this, PersistenceService.class));

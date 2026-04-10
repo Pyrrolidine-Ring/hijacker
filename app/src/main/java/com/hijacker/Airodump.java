@@ -481,11 +481,13 @@ class Airodump{
             });
         }
         stopWPA();
+        final boolean restoreIfaceAfterKill = updateUi;
         final Runnable shellAndSave = new Runnable(){
             @Override
             public void run(){
                 if(toolsFromNethunterChroot){
-                    runOne(MainActivity.nethunterChrootToolOneShot(null, "killall -9 airodump-ng 2>/dev/null || pkill -9 airodump-ng 2>/dev/null || true"));
+                    runOne(MainActivity.nethunterChrootToolOneShot(null,
+                            "killall airodump-ng 2>/dev/null; sleep 0.2; killall -9 airodump-ng 2>/dev/null; pkill -9 airodump-ng 2>/dev/null; true"));
                 }
                 Shell shell = getFreeShell();
                 if(delete_extra && (forWPA || forWEP || always_cap)){
@@ -500,6 +502,14 @@ class Airodump{
                 shell.done();
                 AP.saveAll();
                 ST.saveAll();
+                if(restoreIfaceAfterKill){
+                    try{
+                        Thread.sleep(250);
+                    }catch(InterruptedException ie){
+                        Thread.currentThread().interrupt();
+                    }
+                    MonitorMode.ensureDisabledAfterAirodumpStop();
+                }
             }
         };
         if(updateUi){
