@@ -1,96 +1,109 @@
 # Hijacker
 
-Hijacker is a Graphical User Interface for the penetration testing tools Aircrack-ng, Airodump-ng, MDK3 and Reaver. It offers a simple and easy UI to use these tools without typing commands in a console and copy&pasting MAC addresses.
+Hijacker is a graphical front-end for the penetration-testing tools **Aircrack-ng**, **Airodump-ng**, **MDK3**, and **Reaver**. It drives them without typing shell commands or copy-pasting MAC addresses.
 
-This application requires an **ARM** android device with an internal wireless adapter that supports **Monitor Mode**. A few android devices do, but none of them natively. This means that you will need a custom firmware. Any device that uses the BCM4339 chipset (MSM8974, such as Nexus 5, Xperia Z1/Z2, LG G2, LG G Flex, Samsung Galaxy Note 3) will work with [Nexmon](https://github.com/seemoo-lab/nexmon) (which also supports some other chipsets). Devices that use BCM4330 can use [bcmon](http://bcmon.blogspot.gr/).
+**This repository** ([`Deathtanium/hijacker`](https://github.com/Deathtanium/hijacker)) is an **Android 15–oriented fork** of [chrisk44/Hijacker](https://github.com/chrisk44/Hijacker), with NetHunter chroot integration fixes, **explicit monitor-mode intent**, safer teardown around capture, and host-root execution paths suited to Magisk / KernelSU style roots.
 
-An alternative would be to use an external adapter that supports monitor mode in Android with an OTG cable.
+The app targets **ARM** devices (**armv7** / **arm64**) with a Wi‑Fi interface that can be placed in **monitor mode** (custom firmware such as [Nexmon](https://github.com/seemoo-lab/nexmon) on supported BCM chipsets, or an external adapter + OTG). Required userland binaries ship in the APK.
 
-The required tools are included for **armv7l** and **aarch64** devices as of version 1.1. The Nexmon driver and management utility for BCM4339 are also included.
-
-Root is also necessary, as these tools need root to work.
+**Root is required** (e.g. Magisk, KernelSU, SuperSU).
 
 ## Features
-### Information Gathering
-* View a list of access points and stations (clients) around you (even hidden ones)
-* View the activity of a specific network (by measuring beacons and data packets) and its clients
-* Statistics about access points and stations
-* See the manufacturer of a device (AP or station) from the OUI database
-* See the signal power of devices and filter the ones that are closer to you
-* Save captured packets in .cap file
+
+### Information gathering
+- List access points and stations (including hidden APs)
+- Isolate an AP and watch beacons / data / clients
+- AP and station statistics
+- OUI-based manufacturer lookup (bundled DB + optional user merge)
+- Signal strength and filters
+- Save captures to `.cap` / IVs / handshakes per workflow
 
 ### Attacks
-* Deauthenticate all the clients of a network (either targeting each one or without specific target)
-* Deauthenticate a specific client from the network it's connected
-* MDK3 Beacon Flooding with custom options and SSID list
-* MDK3 Authentication DoS for a specific network or to every nearby AP
-* Capture a WPA handshake or gather IVs to crack a WEP network
-* Reaver WPS cracking (pixie-dust attack using NetHunter chroot and external adapter)
+- Deauth flood (all clients or one client)
+- MDK3 beacon flooding (options + SSID file)
+- MDK3 authentication DoS
+- WPA handshake / WEP IV capture workflows
+- Reaver WPS (NetHunter chroot path when configured)
 
 ### Other
-* Leave the app running in the background, optionally with a notification
-* Copy commands or MAC addresses to clipboard
-* Includes the required tools, no need for manual installation
-* Includes the nexmon driver and management utility for BCM4339 devices
-* Set commands to enable and disable monitor mode automatically
-* **Crack .cap files** with a custom wordlist
-* Create **custom actions** and run them on an access point or a client easily
-* Sort and filter Access Points and Stations with many parameters
-* Export all gathered information to a file
-* Add a persistent **alias** to a device (by MAC) for easier identification
+- Background use with optional notification
+- Copy commands / MACs to clipboard
+- Bundled tools for supported ABIs; Nexmon utilities for BCM4339 where applicable
+- **Configurable** enable / disable monitor commands and optional **`mon_check`** shell snippet (exit **0** = in monitor mode)
+- Crack `.cap` files with a wordlist
+- **Custom actions** on AP or station
+- Sort / filter APs and stations
+- Export gathered data
+- **Aliases** by MAC
+
+### Monitor mode control (this fork)
+
+- **Floating action control** (bottom-right): outer **ring** = **desired** monitor on (green) / off (red); **inner disk** = **detected** state from `mon_check` (green / red / gray if unknown).
+- **Default desired state is ON** (persisted). Tapping toggles desired on/off.
+- **While desired and detected disagree** (and the probe is non-null), a **spinner** appears between ring and core and the control **does not accept taps** (avoids hammering `su` during transitions).
+- **Desired OFF:** a background loop tears down **airodump-ng**, **aireplay-ng**, MDK3, **aircrack-ng**, and **reaver** as applicable, then runs your **disable monitor** command. Toolbar **Start/Stop** shows **Start** and stays **disabled** until monitor is allowed again. Drawer entries and other capture/injection UI stay **gated** until the FAB intent is satisfied and `mon_check` reports monitor **on** (if `mon_check` is empty, gating still follows desired OFF for enforcement, but unknown detection does not block the FAB itself).
+- **Desired ON:** enable command runs on the **Android host** via one-shot `su` (not inside the NetHunter chroot bootstrap).
+
+### Technical notes (this fork)
+
+- **Monitor enable / disable / probe** use **one-shot host** `su -c` style execution (`Shell.runOneShotHostRoot` / `execSuCImpl`), not a long-lived pooled shell, so they behave like `adb shell su -c '…'`.
+- **`disable_monMode`** may use the placeholder **`${IFACE}`**; it is expanded from Settings **Interface** (fallback `wlan0`).
+- **Teardown logging:** `adb logcat -s HIJACKER/monTeardown:I` — aireplay is stopped before monitor restore where relevant; a short delay reduces races with airodump-ng.
+- **NetHunter / chroot:** Reaver and chroot airodump still use the Kali environment when configured; see below.
+- **Not included:** there is no separate background “watchdog” service that forces monitor mode on a timer; monitor intent is **explicit** via the FAB and Settings commands. Some noisy startup snackbars from older experiments were removed in favor of focused teardown logs.
+
+Screenshots below are from the **original** Hijacker UI; this fork adds the **monitor FAB** and the behavior above.
 
 <img src="https://github.com/chrisk44/Hijacker/raw/master/screenshots/airodump_view.png" width="256" hspace="2"><img src="https://github.com/chrisk44/Hijacker/raw/master/screenshots/mdk_view.png" width="256" hspace="2"><img src="https://github.com/chrisk44/Hijacker/raw/master/screenshots/reaver_view.png" width="256" hspace="2">
 
-[More Screenshots](https://github.com/chrisk44/Hijacker/tree/master/screenshots)
+[More screenshots (upstream)](https://github.com/chrisk44/Hijacker/tree/master/screenshots)
+
+## Requirements
+
+- **Android 7.0+** (`minSdk 24`), targets **API 35**
+- **Root** (Magisk, KernelSU, SuperSU, etc.)
+- Monitor-capable Wi‑Fi (firmware or external adapter)
 
 ## Installation
-Make sure:
-* you are on Android 5+
-* you are rooted (SuperSU is required, if you are on CM/LineageOS install [SuperSU](http://www.supersu.com/download))
-* you have a firmware to support Monitor Mode on your wireless interface
 
-#### Download the latest version [here](https://github.com/chrisk44/Hijacker/releases).
+Build from this repo, or install a release from [**this fork’s Releases**](https://github.com/Deathtanium/hijacker/releases) when published.
 
-When you run Hijacker for the first time, you will be asked whether you want to install the nexmon firmware or go to home screen. If you have installed your firmware or use an external adapter, you can just go to the home screen. Otherwise, click 'Install Nexmon' and follow the instructions. Keep in mind that, on some devices, changing files in /system might trigger an Android security feature and your system partition will be restored when you reboot.
-After installing the firmware you will land on the home screen and airodump will start. Make sure you have enabled your WiFi and it's in monitor mode.
+On first launch you may be offered **Nexmon** install or proceed to the main screen if you already use another monitor solution. If **Start** stays grayed out, use the **monitor FAB** until the inner indicator matches your intent and `mon_check` (if set) reports the right mode.
 
-## NetHunter chroot / Reaver (this fork)
+## NetHunter chroot / Reaver
 
-Reaver can run tools inside the Kali NetHunter chroot via NetHunter’s `bootkali_*` wrappers under `com.offsec.nethunter`.
+Reaver can run inside the Kali NetHunter chroot via NetHunter’s `bootkali_*` scripts under `com.offsec.nethunter`.
 
-**Mount namespace (`su -mm`).** On many Android 10+ setups (Magisk / KernelSU), a normal app-invoked `su` inherits a **per-app mount namespace**. In that view, **`/data/data/com.offsec.nethunter/...` may not exist** even though `adb shell su` and `ls` show the scripts, while paths such as **`/data/local/nhsystem/...`** still look fine. Hijacker then incorrectly reports that `bootkali_init` is missing.
+**Mount namespace (`su -mm`).** On many Android 10+ roots, a normal app `su` can use a **per-app mount namespace** where `/data/data/com.offsec.nethunter/...` is invisible. Hijacker uses **`su -mm`** (mount-master) where possible, with fallback to plain `su`. In Magisk you can also set Hijacker’s superuser namespace to **Global**.
 
-**Fix (implemented here):** interactive root shells and one-shot `su -c` commands use **`su -mm`** (mount-master) where possible, with fallback to plain `su`. Optional: in Magisk, set Hijacker’s superuser mount namespace to **Global** for the same effect.
+**Paths.** Chroot detection prefers **`ApplicationInfo.dataDir`** from NetHunter (via manifest `<queries>`), then usual script paths, then `bootkali_init` on root’s `PATH`.
 
-**Paths.** Chroot detection prefers **`ApplicationInfo.dataDir`** from `com.offsec.nethunter` (declared in the manifest under `<queries>`), then the usual `/data/data/.../scripts/` locations, then `bootkali_init` on root’s `PATH`.
+If chroot checks fail only in-app: `adb logcat -s HIJACKER/chroot:I`.
 
-If chroot checks fail only in-app, capture: `adb logcat -s HIJACKER/chroot:I`.
-
-**Airodump shows no networks despite monitor mode:** the app reads **merged stdout** from `su -mm -c` (stderr is redirected into stdout). Older code read only `getErrorStream()`, which is empty after that merge — always use the process **input** stream for airodump-ng output.
+**Airodump shows no networks in chroot:** the app reads **merged stdout** from the root process (stderr is merged into stdout). Use the process **output** stream, not only `getErrorStream()`, for airodump-ng lines.
 
 ## Troubleshooting
-This app is designed and tested for ARM devices. All the binaries included are compiled for that architecture and will not work on anything else. You can check by going to settings: if you have the option to install nexmon, then you are on the correct architecture, otherwise you will have to install all the tools manually (busybox, aircrack-ng suite, mdk3, reaver, wireless tools, libfakeioctl.so library) and set the 'Prefix' option for the tools to preload the library they need.
 
-In settings, there is an option to test the tools. If something fails, then you can click 'Copy test command' and select the tool that fails. This will copy a test command to your clipboard, which you can run in a root shell and see what's wrong. If all the tests pass and you still have a problem, feel free to open an issue here to fix it, or use the 'Send feedback' feature of the app in settings.
+The bundled binaries are **ARM only**. In Settings, use **Test tools**; use **Copy test command** to reproduce failures in a root shell.
 
-If the app happens to crash, a new activity will start which will generate a report in your external storage and give you the option to send it by email. The report is shown in the activity so you can see exactly what will be sent.
+If the app crashes, **Send feedback** / the crash flow can prepare a report.
 
-#### Do not report bugs for devices that are not supported or when you are using an outdated version.
+**Filter:** `adb logcat -s HIJACKER/monTeardown:I` for monitor teardown, `HIJACKER/chroot:I` for NetHunter path issues.
 
-Keep in mind that Hijacker is just a GUI for these tools. The way it runs the tools is fairly simple, and if all the tests pass and you are in monitor mode, you should be getting the results you want. Also keep in mind that these are AUDITING tools. This means that they are used to TEST the integrity of your network, so there is a chance (and you should hope for it) that the attacks don't work on your network. It's not the app's fault, it's actually something to be happy about (given that this means that your network is safe). However, if an attack works when you type a command in a terminal, but not with the app, feel free to post here to resolve the issue. This app is still under development so bugs are to be expected.
+Do not file device-specific bugs for unsupported hardware or unofficial builds without logs.
 
-## Warning
-### Legal
-It is highly illegal to use this application against networks for which you don't have permission. You can use it only on YOUR network or a network that you are authorized to. Using software that uses a network adapter in promiscuous mode may be considered illegal even without actively using it against someone, and don't think for a second it's untracable. I am not responsible for how you use this application and any damage you may cause.
+Hijacker is only a **GUI** for standard tools; if an attack works in a terminal but not here, open an issue with steps and logs.
 
-### Device
-The app gives you the option to install the nexmon firmware on your device. Even though the app performs a chipset check, you have the option to override it, if you believe that your device has the BCM4339 wireless adapter. However, installing a custom firmware intended for BCM4339 on a different chipset can possibly damage your device's hardware. I am not responsible for any damage caused to your device by this software.
+## Legal & device warning
 
-#### Consider yourself warned.
+Use only on networks you own or are authorized to test. Promiscuous / monitor use may be regulated where you live.
 
-## Donate
+Nexmon / firmware flashing can **brick** or damage radios if misapplied. You are responsible for how you use this software.
 
-If you like my work, you can buy me a beer. :)
+## Upstream & credits
+
+Original **Hijacker** by Christos Kyriakopoulos and contributors: [chrisk44/Hijacker](https://github.com/chrisk44/Hijacker) (GPLv3). This fork carries the same license; see the license file in the tree.
+
+The PayPal button below points to the **original author’s** donation link.
 
 [![paypal](https://www.paypalobjects.com/en_US/i/btn/btn_donateCC_LG.gif)](https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=VV5TEHL8S6UQ2)
-
