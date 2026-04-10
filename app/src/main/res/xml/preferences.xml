@@ -108,6 +108,11 @@
             android:key="enable_on_airodump"
             android:summary="@string/enable_on_airodump_sum"
             android:title="@string/enable_on_airodump_title" />
+        <Preference
+            android:key="con_mode_probe_status"
+            android:selectable="false"
+            android:summary="@string/con_mode_probe_sum_placeholder"
+            android:title="@string/con_mode_probe_title" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/tools">
         <Preference

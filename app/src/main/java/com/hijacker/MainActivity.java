@@ -1214,7 +1214,7 @@ public class MainActivity extends AppCompatActivity{
     }
     public void main(){
         Log.i("HIJACKER/autostart", "main() entry airOnStartup=" + airOnStartup + " nhChroot=" + toolsFromNethunterChroot);
-        runOne(enable_monMode);
+        MonitorMode.ensureMonitorModeBeforeCapture();
         runOne("mkdir " + cap_dir);
 
         Airodump.stop(false);
@@ -1649,7 +1649,7 @@ public class MainActivity extends AppCompatActivity{
         stop(PROCESS_MDK_DOS);
         stop(PROCESS_AIRCRACK);
         stop(PROCESS_REAVER);
-        runOne(disable_monMode);
+        MonitorMode.ensureDisabledForExit();
         RootFile.finish();
         Shell.exitAll();
         stopService(new Intent(this, PersistenceService.class));

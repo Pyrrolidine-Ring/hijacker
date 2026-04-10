@@ -367,7 +367,12 @@
     <string name="mm2_desc">Command to disable monitor mode specific to your interface. Will be run AS ROOT when the app is being killed.</string>
 
     <string name="enable_on_airodump_title">Enable on Airodump start</string>
-    <string name="enable_on_airodump_sum">Run the \"Enable Monitor Mode\" command when starting airodump</string>
+    <string name="enable_on_airodump_sum">Before each airodump spawn, ensure monitor mode (idempotent: skips if sysfs con_mode already matches your enable command)</string>
+    <string name="con_mode_probe_title">con_mode (sysfs read)</string>
+    <string name="con_mode_probe_sum_placeholder">Reading…</string>
+    <string name="con_mode_probe_unavailable">No sysfs path parsed from your Enable Monitor Mode command — Hijacker always runs that command before capture.</string>
+    <string name="con_mode_probe_fmt">%1$s → %2$d (expected monitor value from your command: %3$d)</string>
+    <string name="con_mode_probe_unreadable">%1$s — could not read (root or permissions)</string>
 
     <!-- Tools -->
     <string name="tools">Tools</string>

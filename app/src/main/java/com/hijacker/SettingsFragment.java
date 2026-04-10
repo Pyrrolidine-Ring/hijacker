@@ -40,6 +40,7 @@ import static com.hijacker.MainActivity.versionName;
 import static com.hijacker.MainActivity.watchdog;
 import static com.hijacker.MainActivity.currentFragment;
 import static com.hijacker.MainActivity.load;
+import static com.hijacker.MainActivity.runInHandler;
 
 public class SettingsFragment extends PreferenceFragment {
     int versionClicks = 0;
@@ -196,6 +197,37 @@ public class SettingsFragment extends PreferenceFragment {
         super.onResume();
         currentFragment = FRAGMENT_SETTINGS;
         refreshDrawer();
+        final Preference conProbe = findPreference("con_mode_probe_status");
+        if(conProbe != null){
+            conProbe.setSummary(getString(R.string.con_mode_probe_sum_placeholder));
+            new Thread(new Runnable(){
+                @Override
+                public void run(){
+                    if(getActivity() == null) return;
+                    MonitorMode.invalidateProbeCache();
+                    final String summary;
+                    String path = MonitorMode.sysfsProbePath();
+                    if(path == null){
+                        summary = getString(R.string.con_mode_probe_unavailable);
+                    }else{
+                        Integer v = MonitorMode.probeConModeValue();
+                        int want = MonitorMode.expectedMonitorConModeValue();
+                        if(v != null){
+                            summary = getString(R.string.con_mode_probe_fmt, path, v, want);
+                        }else{
+                            summary = getString(R.string.con_mode_probe_unreadable, path);
+                        }
+                    }
+                    runInHandler(new Runnable(){
+                        @Override
+                        public void run(){
+                            Preference p = findPreference("con_mode_probe_status");
+                            if(p != null) p.setSummary(summary);
+                        }
+                    });
+                }
+            }).start();
+        }
         listener = new SharedPreferences.OnSharedPreferenceChangeListener() {
             @Override
             public void onSharedPreferenceChanged(SharedPreferences sharedPreferences, String key) {

@@ -36,7 +36,6 @@ import static com.hijacker.MainActivity.busybox;
 import static com.hijacker.MainActivity.cap_dir;
 import static com.hijacker.MainActivity.debug;
 import static com.hijacker.MainActivity.delete_extra;
-import static com.hijacker.MainActivity.enable_monMode;
 import static com.hijacker.MainActivity.enable_on_airodump;
 import static com.hijacker.MainActivity.getLastLine;
 import static com.hijacker.MainActivity.iface;
@@ -280,25 +279,23 @@ class Airodump{
     }
 
     static void start(){
-        startInner(true, true);
+        startInner(true);
     }
 
     /**
-     * After {@link MainActivity#main()}: that path already ran {@code runOne(enable_monMode)} and
-     * {@link #stop(boolean)}. Skip both the duplicate mon toggle and the leading stop so we do not
-     * re-enter monitor mode and tear down again milliseconds before the first chroot {@code execSuC}.
+     * After {@link MainActivity#main()}: {@link MainActivity#main()} already ran
+     * {@link MonitorMode#ensureMonitorModeBeforeCapture()} and {@link #stop(boolean)}. No leading stop;
+     * before spawn, {@link MonitorMode#ensureMonitorModeBeforeCapture()} runs again only if
+     * {@link MainActivity#enable_on_airodump} — sysfs probe makes that a no-op when still in monitor mode.
      */
     static void startAfterMainStopped(){
-        startInner(false, false);
+        startInner(false);
     }
 
     /**
-     * NetHunter Watch AP only: caller already called {@link #stop(boolean)} (and typically waited on the main
-     * {@link android.os.Handler}). Replaces {@link #startClean(AP)} here to avoid {@code reset()}'s stop plus
-     * {@link #start()}'s leading stop stacking with that teardown (NH {@code killall}/{@code su} before
-     * {@code execSuC}). Uses {@code startInner(false, false)} like {@link #startAfterMainStopped()}: do not
-     * run {@code enable_monMode} again before chroot {@code execSuC} — the list scan already had the iface in
-     * monitor mode and a second {@code runOne} here matched short-lived NH pipelines (exit 0 / EOF).
+     * NetHunter Watch AP: caller already {@link #stop(boolean)}'d and waited on the main {@link android.os.Handler}.
+     * Avoids {@link #startClean(AP)}'s stacked stops; uses the same {@link #startInner(boolean)} path as autostart
+     * (no leading stop) with idempotent monitor ensure when the pref is on.
      */
     static void nhWatchRestartAfterStop(AP ap){
         Log.d("HIJACKER/nhWatch", "nhWatchRestartAfterStop enter bssid=" + ap.mac + " ch=" + ap.ch
@@ -306,12 +303,15 @@ class Airodump{
         clearScanOptions();
         setAP(ap);
         Log.d("HIJACKER/nhWatch", "nhWatchRestartAfterStop after setAP channel=" + channel + " mac=" + mac
-                + " spawn=startInner(false,false) no pre-exec mon (same idea as startAfterMainStopped)");
+                + " spawn=startInner(false) enable_on_airodump=" + enable_on_airodump);
         nhWatchTraceNextWorker = true;
-        startInner(false, false);
+        startInner(false);
     }
 
-    private static void startInner(boolean leadingStop, boolean runEnableMonStep){
+    /**
+     * @param leadingStop if true, {@link #stop(boolean)} before monitor ensure and worker spawn (toolbar Start).
+     */
+    private static void startInner(boolean leadingStop){
         final boolean nhWatchWorkerTrace = nhWatchTraceNextWorker;
         nhWatchTraceNextWorker = false;
         // Entire argv tail must be inside one cmdAirodump() call so NetHunter chroot's
@@ -325,14 +325,14 @@ class Airodump{
         tail.append(iface);
         String cmd = cmdAirodump(tail.toString());
 
-        if(runEnableMonStep && enable_on_airodump){
-            if(nhWatchWorkerTrace){
-                Log.d("HIJACKER/nhWatch", "startInner: runOne(enable_monMode) before worker");
-            }
-            runOne(enable_monMode);
-        }
         if(leadingStop){
             stop(false);
+        }
+        if(enable_on_airodump){
+            if(nhWatchWorkerTrace){
+                Log.d("HIJACKER/nhWatch", "startInner: MonitorMode.ensureMonitorModeBeforeCapture() before worker");
+            }
+            MonitorMode.ensureMonitorModeBeforeCapture();
         }
 
         final String final_cmd = cmd;
