@@ -8,6 +8,7 @@ import java.io.IOException;
 import static com.hijacker.MainActivity.debug;
 import static com.hijacker.MainActivity.disable_monMode;
 import static com.hijacker.MainActivity.enable_monMode;
+import static com.hijacker.MainActivity.iface;
 import static com.hijacker.MainActivity.monCheckCmd;
 import static com.hijacker.Shell.getFreeShell;
 import static com.hijacker.Shell.runOne;
@@ -28,6 +29,21 @@ final class MonitorMode{
     static volatile int lastMonCheckExit = Integer.MIN_VALUE;
 
     private MonitorMode(){}
+
+    /** Replace {@code ${IFACE}} with {@link MainActivity#iface} or {@code wlan0}. */
+    private static String expandDisableCommand(String cmd){
+        if(cmd == null) return null;
+        String ifc = iface;
+        if(ifc == null || ifc.trim().isEmpty()) ifc = "wlan0";
+        return cmd.replace("${IFACE}", ifc);
+    }
+
+    private static void runDisableMonCmd(){
+        if(disable_monMode == null) return;
+        String t = disable_monMode.trim();
+        if(t.isEmpty()) return;
+        runOne(expandDisableCommand(t));
+    }
 
     static void invalidateProbeCache(){
         probeCacheAtMs = 0L;
@@ -106,14 +122,14 @@ final class MonitorMode{
     }
 
     static void ensureDisabledForExit(){
-        if(disable_monMode == null || disable_monMode.isEmpty()) return;
+        if(disable_monMode == null || disable_monMode.trim().isEmpty()) return;
         Boolean inMon = probeInMonitorMode();
         if(Boolean.FALSE.equals(inMon)){
             if(debug) Log.d("HIJACKER/Mon", "mon_check non-zero; skip disable_monMode");
             return;
         }
         if(debug) Log.d("HIJACKER/Mon", "disable_monMode (inMon=" + inMon + " exit=" + lastMonCheckExit + ')');
-        runOne(disable_monMode);
+        runDisableMonCmd();
         invalidateProbeCache();
     }
 
@@ -125,7 +141,7 @@ final class MonitorMode{
     static void ensureDisabledAfterAirodumpStop(){
         if(disable_monMode == null || disable_monMode.trim().isEmpty()) return;
         if(debug) Log.d("HIJACKER/Mon", "restore managed mode after airodump stop");
-        runOne(disable_monMode.trim());
+        runDisableMonCmd();
         invalidateProbeCache();
     }
 }

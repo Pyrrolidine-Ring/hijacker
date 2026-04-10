@@ -310,7 +310,8 @@
     <string name="monstart" translatable="false">false</string>
     <string name="cap_dir" translatable="false">/sdcard/cap</string>
     <string name="enable_monMode" translatable="false"><![CDATA[echo "4" > /sys/module/wlan/parameters/con_mode]]></string>
-    <string name="disable_monMode" translatable="false"><![CDATA[echo "0" > /sys/module/wlan/parameters/con_mode]]></string>
+    <!-- ${IFACE} → Interface pref. Down + delay + retry con_mode (EAGAIN/"try again") + delay + up avoids RTNETLINK Bad address if "up" runs before the netdev exists. -->
+    <string name="disable_monMode" translatable="false"><![CDATA[ip link set ${IFACE} down 2>/dev/null; sleep 0.3; for n in 1 2 3 4 5 6 7 8 9 10; do echo 0 > /sys/module/wlan/parameters/con_mode 2>/dev/null && break; sleep 0.2; done; sleep 0.5; ip link set ${IFACE} up 2>/dev/null]]></string>
     <string name="enable_on_airodump" translatable="false">true</string>
     <string name="deauthWait" translatable="false">20</string>
     <string name="show_notif" translatable="false">true</string>
@@ -374,7 +375,7 @@
 
     <string name="mm2_title">Disable Monitor Mode</string>
     <string name="mm2_sum">Command to disable monitor mode (leave blank if none)</string>
-    <string name="mm2_desc">Command to disable monitor mode specific to your interface. Will be run AS ROOT when the app is being killed.</string>
+    <string name="mm2_desc">Run as root after stopping capture (and when the app exits). Use ${IFACE} where Hijacker should insert the Interface setting (default wlan0). The stock command brings the iface down, retries writing con_mode 0 (many drivers return EAGAIN until ready), waits, then brings the iface up so ip link does not hit “Bad address” while the device is still reappearing.</string>
 
     <string name="mon_check_default" translatable="false"><![CDATA[[ "$(cat /sys/module/wlan/parameters/con_mode 2>/dev/null)" = 4 ]]]></string>
     <string name="mon_check_title">Mon check</string>
