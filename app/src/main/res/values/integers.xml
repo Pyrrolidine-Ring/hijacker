@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- NetHunter chroot: max wait for first airodump-ng stdout line before treated as start failure. -->
+    <integer name="nh_chroot_airodump_first_output_deadline_ms">120000</integer>
+</resources>

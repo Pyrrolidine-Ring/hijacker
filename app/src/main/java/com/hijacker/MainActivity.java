@@ -49,6 +49,7 @@ import com.google.android.material.snackbar.Snackbar;
 import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.WindowCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.appcompat.app.ActionBar;
 import androidx.appcompat.app.AppCompatActivity;
@@ -82,6 +83,8 @@ import java.net.URL;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 import static com.hijacker.AP.getAPByMac;
 import static com.hijacker.CustomAction.TYPE_ST;
@@ -111,6 +114,13 @@ public class MainActivity extends AppCompatActivity{
                 || path.contains("/com.offsec.nethunter/files/scripts/");
     }
     static final int BUFFER_SIZE = 1048576;
+    /**
+     * Bundled tools under {@code assets/} are 32-bit ARM. {@code LD_PRELOAD} must be a 32-bit
+     * {@code libfakeioctl.so} even on {@code aarch64} devices, or the linker fails when starting
+     * those binaries (and must not be taken from {@link ApplicationInfo#nativeLibraryDir}, which
+     * follows the app's primary 64-bit ABI).
+     */
+    static final String BUNDLED_PRELOAD_ABI_WHEN_V7_TOOLS = "armeabi-v7a";
     static final int AIREPLAY_DEAUTH = 1, AIREPLAY_WEP = 2;
     static final int FRAGMENT_AIRODUMP = 0, FRAGMENT_MDK = 1, FRAGMENT_CRACK = 2,
             FRAGMENT_REAVER = 3, FRAGMENT_CUSTOM=4, FRAGMENT_SETTINGS = 5;                     //These need to correspond to the items in the drawer
@@ -142,6 +152,8 @@ public class MainActivity extends AppCompatActivity{
     static ImageView status[] = {null, null, null, null, null};                         //Icons in TestDialog, set in TestDialog class
     static int progress_int;
     static long last_action;                        //Timestamp for the last action. Used in watchdog to avoid false positives
+    /** While {@code System.currentTimeMillis() < this}, {@link WatchdogTask} skips airodump PID checks (chroot spawn / handoff). */
+    static volatile long watchdogAirodumpGraceUntilMs;
     static Thread wpa_thread;
     static Runnable wpa_runnable;
     static Menu menu;
@@ -165,14 +177,19 @@ public class MainActivity extends AppCompatActivity{
     static boolean init=false;      //True on first run to swap the dialogs for initialization
     static ActionBar actionBar;
     static String bootkali_init_bin = "bootkali_init";
+    /**
+     * When true and {@link #checkChroot()} has found Kali + bootkali, Wi‑Fi tools run inside the
+     * NetHunter chroot (matching ELF class, no host {@code LD_PRELOAD} / {@code libfakeioctl}).
+     */
+    static boolean toolsFromNethunterChroot = false;
     //Preferences - Defaults are in strings.xml
     static String iface, prefix, airodump_dir, aireplay_dir, aircrack_dir, mdk3bf_dir, mdk3dos_dir, reaver_dir, cap_dir, chroot_dir,
             enable_monMode, disable_monMode, custom_chroot_cmd;
 
     /**
-     * Prefix to use when building {@code su -c} / {@link Shell#execSuC} tool commands.
-     * Wrap {@code LD_PRELOAD=...} with {@code env} so Magisk's 64-bit {@code sh} does not try to
-     * load a 32-bit {@code libfakeioctl.so} (linker fatal on aarch64).
+     * Prefix for {@code su -c} / {@link Shell#execSuC} tool commands. Uses {@code env LD_PRELOAD=...}
+     * so the assignment is not parsed as a Magisk option. The preload library is copied at setup and
+     * matches the bundled 32-bit tools (see {@link #BUNDLED_PRELOAD_ABI_WHEN_V7_TOOLS}).
      */
     static String prefixForExec(){
         if(prefix == null || prefix.trim().isEmpty()) return "";
@@ -181,6 +198,303 @@ public class MainActivity extends AppCompatActivity{
             return "env " + p;
         }
         return p;
+    }
+
+    /** Kali chroot environment preamble (exports, optional monstart/custom). Same as legacy Reaver helper. */
+    static String getChrootEnv(Activity activity){
+        String[] ENV = {
+                "USER=root",
+                "SHELL=/bin/bash",
+                "MAIL=/var/mail/root",
+                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "TERM=linux",
+                "HOME=/root",
+                "LOGNAME=root",
+                "SHLVL=1",
+                "YOU_KNOW_WHAT=THIS_IS_KALI_LINUX_NETHUNER_FROM_JAVA_BINKY"
+        };
+        String ENV_OUT = "";
+        for(String aENV : ENV){
+            ENV_OUT = ENV_OUT + "export " + aENV + " && ";
+        }
+        if(monstart){
+            ENV_OUT += "source monstart-nh";
+            ENV_OUT += cont_on_fail ? "; " : " && ";
+        }
+        if(!custom_chroot_cmd.equals("")){
+            if(custom_chroot_cmd.contains("'") && activity != null){
+                runInHandler(new Runnable(){
+                    @Override
+                    public void run(){
+                        Toast.makeText(activity, activity.getString(R.string.custom_chroot_cmd_illegal), Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }else{
+                ENV_OUT += custom_chroot_cmd;
+                ENV_OUT += cont_on_fail ? "; " : " && ";
+            }
+        }
+        return ENV_OUT;
+    }
+
+    private static final Object NETHUNTER_BOOT_LOCK = new Object();
+    private static volatile long nethunterBootReadyMs = 0L;
+    private static final long NETHUNTER_BOOT_WAIT_MS = 90000L;
+
+    /**
+     * NetHunter Watch (AP popup): after {@link Airodump#stop(boolean)} runs, wait before {@link Airodump#startClean(AP)}
+     * so the prior chroot {@code su}/{@code killall} chain can finish before the next {@code execSuC}.
+     */
+    static final long NH_CHROOT_WATCH_RESTART_DELAY_MS = 1000L;
+
+    /**
+     * Runs {@code bootkali_init} from the NetHunter chroot session bootstrap thread only (no
+     * {@link #NETHUNTER_BOOT_LOCK}) so {@link #prepareNethunterChrootBeforeExec} can await the session
+     * without deadlock.
+     */
+    static void blockingBootstrapKaliForSession() throws IOException{
+        if(!toolsFromNethunterChroot) return;
+        if(!isNetHunterScriptsBootkaliPath(bootkali_init_bin)) return;
+        if(debug) Log.d("HIJACKER/nethunterBoot", "session bootstrap bootkali_init: " + bootkali_init_bin);
+        boolean showedBootkaliSnackbar = false;
+        try{
+            last_action = System.currentTimeMillis();
+            Process p = Shell.execSuCImpl(bootkali_init_bin);
+            if(p != null){
+                long deadline = System.currentTimeMillis() + NETHUNTER_BOOT_WAIT_MS;
+                try{
+                    while(p.isAlive() && System.currentTimeMillis() < deadline){
+                        if(!showedBootkaliSnackbar && p.isAlive()){
+                            showedBootkaliSnackbar = true;
+                            showBootkaliPreparingSnackbar();
+                        }
+                        last_action = System.currentTimeMillis();
+                        try{
+                            Thread.sleep(250);
+                        }catch(InterruptedException ie){
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                    }
+                    if(p.isAlive() && debug){
+                        Log.w("HIJACKER/nethunterBoot", "bootkali_init still running after " + NETHUNTER_BOOT_WAIT_MS + "ms");
+                    }
+                }finally{
+                    if(showedBootkaliSnackbar){
+                        dismissBootkaliPreparingSnackbar();
+                    }
+                }
+            }
+            nethunterBootReadyMs = System.currentTimeMillis();
+        }catch(Exception e){
+            throw new IOException(e);
+        }
+        last_action = System.currentTimeMillis();
+    }
+
+    /**
+     * NetHunter {@code bootkali_init} bind-mounts dev/net into the Kali root; chroot aircrack must run
+     * after it finishes. Call from {@link Shell#execSuC} before commands that contain {@code chroot }.
+     */
+    static void prepareNethunterChrootBeforeExec(String shellCommand){
+        if(!toolsFromNethunterChroot || shellCommand == null) return;
+        if(!shellCommand.contains("chroot ")) return;
+        if(!isNetHunterScriptsBootkaliPath(bootkali_init_bin)) return;
+
+        boolean traceAirodump = shellCommand.contains("airodump-ng");
+        if(traceAirodump){
+            Log.i("HIJACKER/autostart", "prepareNH(airodump) enter nhState=" + NethunterChrootSession.stateLabel()
+                    + " primed=" + NethunterChrootSession.isPrimed());
+        }
+
+        /* Outside NETHUNTER_BOOT_LOCK: bootstrap runs bootkali and must not deadlock with awaiters. */
+        NethunterChrootSession.startBootstrapIfNeeded();
+        if(!NethunterChrootSession.isPrimed()){
+            try{
+                NethunterChrootSession.awaitPrimed(NETHUNTER_BOOT_WAIT_MS);
+            }catch(IOException e){
+                Log.e("HIJACKER/nethunterBoot", "await session: " + e);
+            }
+        }
+        if(NethunterChrootSession.isPrimed()){
+            if(traceAirodump){
+                Log.i("HIJACKER/autostart", "prepareNH(airodump) exit path=sessionPrimed");
+            }
+            last_action = System.currentTimeMillis();
+            return;
+        }
+
+        /*
+         * Command already runs bootkali_init in the same su invocation as chroot (see nethunterChrootToolOneShot).
+         * Do not run a separate bootkali Process here — different su sessions can lose bind mounts on some roots.
+         */
+        if(nhChrootCmdEmbedsBootkaliInit(shellCommand)){
+            if(traceAirodump){
+                Log.i("HIJACKER/autostart", "prepareNH(airodump) exit path=cmdEmbedsBootkaliInit nhState=" + NethunterChrootSession.stateLabel());
+            }
+            last_action = System.currentTimeMillis();
+            return;
+        }
+
+        synchronized(NETHUNTER_BOOT_LOCK){
+            if(NethunterChrootSession.isPrimed()){
+                if(traceAirodump){
+                    Log.i("HIJACKER/autostart", "prepareNH(airodump) exit path=becamePrimedInsideLock");
+                }
+                last_action = System.currentTimeMillis();
+                return;
+            }
+            /*
+             * Always run legacy bootkali when the session is not primed (removed cooldown early-return).
+             * blockingBootstrapKaliForSession sets nethunterBootReadyMs even if the chroot bash step
+             * fails; the old cooldown skip left one-shot airodump without fresh bind mounts.
+             */
+            if(traceAirodump){
+                Log.i("HIJACKER/autostart", "prepareNH(airodump) path=standaloneBootkaliInLock bootkali=" + bootkali_init_bin);
+            }
+            if(debug) Log.d("HIJACKER/nethunterBoot", "waiting for bootkali_init: " + bootkali_init_bin);
+            boolean showedBootkaliSnackbar = false;
+            try{
+                last_action = System.currentTimeMillis();
+                Process p = Shell.execSuCImpl(bootkali_init_bin);
+                if(p != null){
+                    long deadline = System.currentTimeMillis() + NETHUNTER_BOOT_WAIT_MS;
+                    try{
+                        while(p.isAlive() && System.currentTimeMillis() < deadline){
+                            if(!showedBootkaliSnackbar && p.isAlive()){
+                                showedBootkaliSnackbar = true;
+                                showBootkaliPreparingSnackbar();
+                            }
+                            last_action = System.currentTimeMillis();
+                            try{
+                                Thread.sleep(250);
+                            }catch(InterruptedException ie){
+                                Thread.currentThread().interrupt();
+                                break;
+                            }
+                        }
+                        if(p.isAlive() && debug){
+                            Log.w("HIJACKER/nethunterBoot", "bootkali_init still running after " + NETHUNTER_BOOT_WAIT_MS + "ms");
+                        }
+                    }finally{
+                        if(showedBootkaliSnackbar){
+                            dismissBootkaliPreparingSnackbar();
+                        }
+                    }
+                }
+                nethunterBootReadyMs = System.currentTimeMillis();
+            }catch(IOException e){
+                Log.e("HIJACKER/nethunterBoot", e.toString());
+            }
+            last_action = System.currentTimeMillis();
+        }
+        if(traceAirodump){
+            Log.i("HIJACKER/autostart", "prepareNH(airodump) exit path=afterStandaloneBootkali nhState=" + NethunterChrootSession.stateLabel());
+        }
+    }
+
+    /** Inner {@code su -c} payload: {@code chroot … bash -c '…'}. */
+    static String nethunterChrootTool(Activity activity, String commandLine){
+        return "chroot " + chroot_dir + " /bin/bash -c '" + getChrootEnv(activity) + commandLine + "'";
+    }
+
+    /**
+     * NetHunter one-shot: chain {@link #bootkali_init_bin} and {@link #nethunterChrootTool} in one {@code su -c}
+     * string so bind mounts from bootkali are visible to the following {@code chroot}. A separate
+     * {@code su} for bootkali then chroot can break on Magisk/KernelSU mount namespaces.
+     */
+    static String nethunterChrootToolOneShot(Activity activity, String commandLine){
+        String ch = nethunterChrootTool(activity, commandLine);
+        if(!toolsFromNethunterChroot || !isNetHunterScriptsBootkaliPath(bootkali_init_bin)){
+            return ch;
+        }
+        return bootkali_init_bin + " && " + ch;
+    }
+
+    /** True if {@code shellCommand} already starts with {@code bootkali_init_bin + " && "} (see {@link #nethunterChrootToolOneShot}). */
+    static boolean nhChrootCmdEmbedsBootkaliInit(String shellCommand){
+        if(shellCommand == null || !toolsFromNethunterChroot) return false;
+        if(!isNetHunterScriptsBootkaliPath(bootkali_init_bin)) return false;
+        return shellCommand.startsWith(bootkali_init_bin + " && ");
+    }
+
+    /**
+     * When stdin is not a TTY, airodump-ng's {@code ioctl(TIOCGWINSZ)} fails and it uses 80 columns,
+     * truncating each row so only a few ESSID characters remain. Run inside {@code script} and widen the pty.
+     */
+    private static final int AIRODUMP_SCRIPT_COLS = 512;
+    private static final int AIRODUMP_SCRIPT_ROWS = 64;
+
+    static String escapeDoubleQuotedSh(String s){
+        if(s == null || s.isEmpty()) return "";
+        StringBuilder b = new StringBuilder(s.length() + 8);
+        for(int i = 0; i < s.length(); i++){
+            char c = s.charAt(i);
+            if(c == '\\' || c == '"' || c == '$' || c == '`'){
+                b.append('\\');
+            }
+            b.append(c);
+        }
+        return b.toString();
+    }
+
+    /** {@code util-linux script(1)} + {@code stty cols}; Kali chroot only (has both binaries). */
+    static String cmdAirodumpInWidePty(String shellCommandOneLine){
+        /* Avoid stdbuf: not guaranteed in all NH roots; failure yields no airodump output and watchdog timeout. */
+        return "script -q -c \"stty cols " + AIRODUMP_SCRIPT_COLS + " rows " + AIRODUMP_SCRIPT_ROWS
+                + " 2>/dev/null; " + escapeDoubleQuotedSh(shellCommandOneLine) + "\" /dev/null";
+    }
+
+    static String cmdAirodump(String argsTail){
+        if(toolsFromNethunterChroot){
+            // Dumb terminal reduces ncurses/ANSI; wide pty avoids 80-col truncation of ESSIDs.
+            return nethunterChrootToolOneShot(null, cmdAirodumpInWidePty("TERM=dumb airodump-ng " + argsTail));
+        }
+        return "env TERM=dumb " + prefixForExec() + " " + airodump_dir + " " + argsTail;
+    }
+
+    static String cmdAireplay(String argsTail){
+        if(toolsFromNethunterChroot){
+            return nethunterChrootToolOneShot(null, "aireplay-ng " + argsTail);
+        }
+        return prefixForExec() + " " + aireplay_dir + " " + argsTail;
+    }
+
+    static String cmdAircrack(String argsTail){
+        if(toolsFromNethunterChroot){
+            return nethunterChrootToolOneShot(null, "aircrack-ng " + argsTail);
+        }
+        return prefixForExec() + " " + aircrack_dir + " " + argsTail;
+    }
+
+    static String cmdMdk3Bf(String argsTail){
+        if(toolsFromNethunterChroot){
+            return nethunterChrootToolOneShot(null, "mdk3 " + argsTail);
+        }
+        return prefixForExec() + " " + mdk3bf_dir + " " + argsTail;
+    }
+
+    static String cmdMdk3Dos(String argsTail){
+        if(toolsFromNethunterChroot){
+            return nethunterChrootToolOneShot(null, "mdk3 " + argsTail);
+        }
+        return prefixForExec() + " " + mdk3dos_dir + " " + argsTail;
+    }
+
+    static String cmdReaver(String argsTail){
+        return cmdReaver(null, argsTail);
+    }
+
+    static String cmdReaver(Activity activity, String argsTail){
+        if(toolsFromNethunterChroot){
+            return nethunterChrootToolOneShot(activity, "reaver " + argsTail);
+        }
+        return prefixForExec() + " " + reaver_dir + " " + argsTail;
+    }
+
+    static String mdkPidofToken(boolean dosSide){
+        if(toolsFromNethunterChroot) return "mdk3";
+        return dosSide ? "mdk3dos" : "mdk3bf";
     }
     static int deauthWait;
     static boolean show_notif, show_details, airOnStartup, debug, delete_extra,
@@ -222,6 +536,8 @@ public class MainActivity extends AppCompatActivity{
         file_explorer_adapter = new FileExplorerAdapter();
         file_explorer_adapter.setNotifyOnChange(true);
         setContentView(R.layout.activity_main);
+        /* Target SDK 35 defaults to edge-to-edge; keep content below status bar (toolbar was drawing behind it). */
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
         setSupportActionBar((Toolbar) findViewById(R.id.my_toolbar));
 
         new SetupTask().executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR);
@@ -435,7 +751,8 @@ public class MainActivity extends AppCompatActivity{
                     }
                 }
                 boolean install = true;
-                if(bin.list().length==20 && lib.list().length==1 && info!=null){
+                // Tools bundle: 20 binaries in bin/ (libfakeioctl is native-built, see installBundledFakeioctl).
+                if(bin.list().length==20 && info!=null){
                     if(info.versionCode==pref.getInt("tools_version", 0)){
                         if(debug) Log.d("HIJACKER/SetupTask", "Tools already installed");
                         install = false;
@@ -467,7 +784,6 @@ public class MainActivity extends AppCompatActivity{
                     extract("reaver-wash", tools_location, true);
                     extract("wesside-ng", tools_location, true);
                     extract("wpaclean", tools_location, true);
-                    extract("libfakeioctl.so", lib_location, true);
 
                     runOne("cd " + path + "/bin; mv mdk3 mdk3bf; cp mdk3bf mdk3dos");
 
@@ -478,7 +794,6 @@ public class MainActivity extends AppCompatActivity{
                 }
                 busybox = path + "/bin/busybox";
 
-                prefix = "LD_PRELOAD=" + path + "/lib/libfakeioctl.so";
                 airodump_dir = path + "/bin/airodump-ng";
                 aireplay_dir = path + "/bin/aireplay-ng";
                 aircrack_dir = path + "/bin/aircrack-ng";
@@ -502,6 +817,20 @@ public class MainActivity extends AppCompatActivity{
             //Initialize RootFile
             publishProgress(getString(R.string.init_rootFile));
             RootFile.init();
+
+            if(arch.equals("armv7l") || arch.equals("aarch64")){
+                if(checkChroot() == CHROOT_FOUND){
+                    toolsFromNethunterChroot = true;
+                    prefix = "";
+                    if(debug) Log.i("HIJACKER/SetupTask", "NetHunter chroot detected — aircrack-ng tools from Kali (no host LD_PRELOAD).");
+                }else{
+                    toolsFromNethunterChroot = false;
+                    installBundledFakeioctl(path + "/lib/libfakeioctl.so", true);
+                    prefix = "LD_PRELOAD=" + path + "/lib/libfakeioctl.so";
+                }
+            }else{
+                toolsFromNethunterChroot = false;
+            }
 
             //Initialize threads
             publishProgress(getString(R.string.init_threads));
@@ -569,7 +898,7 @@ public class MainActivity extends AppCompatActivity{
                             while(!handshake_captured && wpacheckcont){
                                 //Check loop
                                 if(debug) Log.d("HIJACKER/wpa_thread", "Checking cap file...");
-                                shell.run(aircrack_dir + " " + capfile + "; echo ENDOFAIR");
+                                shell.run(cmdAircrack(capfile + "; echo ENDOFAIR"));
                                 buffer = out.readLine();
                                 if(buffer==null) break;
                                 else{
@@ -790,7 +1119,10 @@ public class MainActivity extends AppCompatActivity{
         }
         @Override
         protected void onPostExecute(final Boolean success){
-            if(!success) return;
+            if(!success){
+                Log.i("HIJACKER/autostart", "SetupTask.onPostExecute success=false — main() not run");
+                return;
+            }
             loadingDialog.setText(getString(R.string.starting_hijacker));
 
             if(watchdog){
@@ -809,7 +1141,18 @@ public class MainActivity extends AppCompatActivity{
             loadingDialog.dismissAllowingStateLoss();
 
             //Start
-            if(pref.getBoolean("disclaimerAccepted", false)) main();
+            boolean disclaimerOk = pref.getBoolean("disclaimerAccepted", false);
+            Log.i("HIJACKER/autostart", "onPostExecute disclaimerAccepted=" + disclaimerOk
+                    + " airOnStartup=" + airOnStartup + " toolsFromNethunterChroot=" + toolsFromNethunterChroot);
+            if(disclaimerOk){
+                if(toolsFromNethunterChroot){
+                    NethunterChrootSession.startBootstrapIfNeeded();
+                }
+                Log.i("HIJACKER/autostart", "onPostExecute calling main()");
+                main();
+            }else{
+                Log.i("HIJACKER/autostart", "onPostExecute skip main() until disclaimer accepted");
+            }
         }
     }
 
@@ -834,22 +1177,87 @@ public class MainActivity extends AppCompatActivity{
             Log.e("HIJACKER/FileProvider", "Exception copying from assets", e);
         }
     }
+
+    /**
+     * Writes {@code libfakeioctl.so} to {@code destPath} for {@code LD_PRELOAD}. Always prefers
+     * {@link #BUNDLED_PRELOAD_ABI_WHEN_V7_TOOLS} so the ELF class matches bundled 32-bit tools; the
+     * app's {@code nativeLibraryDir} on 64-bit installs is arm64 and must not be used for them.
+     */
+    void installBundledFakeioctl(String destPath, boolean chmod){
+        File out = new File(destPath);
+        if(out.exists()) out.delete();
+        ApplicationInfo ai = getApplicationContext().getApplicationInfo();
+        try(ZipFile zf = new ZipFile(ai.sourceDir)){
+            ZipEntry chosen = zf.getEntry("lib/" + BUNDLED_PRELOAD_ABI_WHEN_V7_TOOLS + "/libfakeioctl.so");
+            if(chosen == null){
+                for(String abi : Build.SUPPORTED_ABIS){
+                    ZipEntry e = zf.getEntry("lib/" + abi + "/libfakeioctl.so");
+                    if(e != null){
+                        chosen = e;
+                        break;
+                    }
+                }
+            }
+            if(chosen == null) throw new IOException("libfakeioctl.so missing from APK");
+            try(InputStream in = zf.getInputStream(chosen);
+                FileOutputStream os = new FileOutputStream(out)){
+                byte[] buf = new byte[BUFFER_SIZE];
+                int len;
+                while((len = in.read(buf)) > 0){
+                    os.write(buf, 0, len);
+                }
+            }
+            if(chmod) runOne("chmod 755 " + destPath);
+        }catch(IOException e){
+            Log.e("HIJACKER/installBundledFakeioctl", "Failed to install libfakeioctl", e);
+        }
+    }
     public void main(){
+        Log.i("HIJACKER/autostart", "main() entry airOnStartup=" + airOnStartup + " nhChroot=" + toolsFromNethunterChroot);
         runOne(enable_monMode);
         runOne("mkdir " + cap_dir);
 
-        stop(PROCESS_AIRODUMP);
+        Airodump.stop(false);
         stop(PROCESS_AIREPLAY);
         stop(PROCESS_MDK_BF);
         stop(PROCESS_MDK_DOS);
         stop(PROCESS_AIRCRACK);
         stop(PROCESS_REAVER);
-        if(airOnStartup) Airodump.startClean();
+        if(airOnStartup){
+            Runnable starter = new Runnable(){
+                @Override
+                public void run(){
+                    boolean running = Airodump.isRunning();
+                    Log.i("HIJACKER/autostart", "autostart starter run airOnStartup=" + airOnStartup + " Airodump.isRunning()=" + running);
+                    if(airOnStartup && !running){
+                        /*
+                         * main() already called Airodump.stop(false). clearScanOptions() avoids reset()'s extra
+                         * stop. startAfterMainStopped() skips start()'s leading stop — otherwise NH runs
+                         * killall/su twice in a row (main stop then start stop) immediately before execSuC.
+                         */
+                        Log.i("HIJACKER/autostart", "autostart clearScanOptions()+startAfterMainStopped()");
+                        Airodump.clearScanOptions();
+                        Airodump.startAfterMainStopped();
+                    }else{
+                        Log.i("HIJACKER/autostart", "autostart skipped (pref off or scan already running)");
+                    }
+                }
+            };
+            /*
+             * Do not gate autostart on {@link NethunterChrootSession#runWhenReady}: if bootstrap stays
+             * ST_BOOTING (e.g. stuck reading the chroot bash marker), the starter never leaves
+             * readyQueue while manual Start still works via {@code execSuC} + prepare/embedded bootkali.
+             */
+            Log.i("HIJACKER/autostart", "main() handler.post(autostart starter) looper=" + (Looper.myLooper() == Looper.getMainLooper()));
+            handler.post(starter);
+        }else{
+            Log.i("HIJACKER/autostart", "main() airOnStartup=false — no starter posted");
+        }
     }
 
     public static void _startAireplay(final String str){
         try{
-            String cmd = prefixForExec() + " " + aireplay_dir + " -D --ignore-negative-one " + str + " " + iface;
+            String cmd = cmdAireplay("-D --ignore-negative-one " + str + " " + iface);
             if(debug) Log.d("HIJACKER/_startAireplay", "su -c " + cmd);
             execSuC(cmd);
             last_action = System.currentTimeMillis();
@@ -884,7 +1292,7 @@ public class MainActivity extends AppCompatActivity{
     //There are 2 mdk3 binaries with different names, so the app can stop each one separately
     public static void startBeaconFlooding(String str){
         try{
-            String cmd = prefixForExec() + " " + mdk3bf_dir + " " + iface + " b -m ";
+            String cmd = cmdMdk3Bf(iface + " b -m ");
             if(str!=null) cmd += str;
             if(debug) Log.d("HIJACKER/MDK3", "su -c " + cmd);
             execSuC(cmd);
@@ -902,7 +1310,7 @@ public class MainActivity extends AppCompatActivity{
     }
     public static void startAdos(String str){
         try{
-            String cmd = prefixForExec() + " " + mdk3dos_dir + " " + iface + " a -m";
+            String cmd = cmdMdk3Dos(iface + " a -m");
             cmd += str==null ? "" : " -i " + str;
             if(debug) Log.d("HIJACKER/MDK3", "su -c " + cmd);
             execSuC(cmd);
@@ -954,9 +1362,9 @@ public class MainActivity extends AppCompatActivity{
             case PROCESS_AIREPLAY:
                 return getPIDs("aireplay-ng");
             case PROCESS_MDK_BF:
-                return getPIDs("mdk3bf");
+                return getPIDs(mdkPidofToken(false));
             case PROCESS_MDK_DOS:
-                return getPIDs("mdk3dos");
+                return getPIDs(mdkPidofToken(true));
             case PROCESS_AIRCRACK:
                 return getPIDs("aircrack-ng");
             case PROCESS_REAVER:
@@ -1000,7 +1408,7 @@ public class MainActivity extends AppCompatActivity{
                 }
 
                 bf = false;
-                runOne(busybox + " kill $(" + busybox + " pidof mdk3bf)");
+                runOne(busybox + " kill $(" + busybox + " pidof " + mdkPidofToken(false) + ')');
                 break;
             case PROCESS_MDK_DOS:
                 if(currentFragment==FRAGMENT_MDK){
@@ -1013,7 +1421,8 @@ public class MainActivity extends AppCompatActivity{
                 }
 
                 ados = false;
-                runOne(busybox + " kill $(" + busybox + " pidof mdk3dos)");
+                runOne(busybox + " kill $(" + busybox + " pidof " + mdkPidofToken(true) + ')');
+                break;
             case PROCESS_AIRCRACK:
                 CrackFragment.stopCracking();
                 runOne(busybox + " kill $(" + busybox + " pidof aircrack-ng)");
@@ -1039,9 +1448,85 @@ public class MainActivity extends AppCompatActivity{
         wpa_thread.interrupt();
     }
 
-    public static Handler handler = new Handler();
+    /** Always main looper — static init order must not bind to a background thread's {@link Looper}. */
+    public static Handler handler = new Handler(Looper.getMainLooper());
     public static void runInHandler(Runnable runnable){
         handler.post(runnable);
+    }
+
+    private static Snackbar scanBusySnackbar;
+    private static Snackbar bootkaliPreparingSnackbar;
+
+    /** Bottom snackbar for long-running scan stop / start (NetHunter chroot, pipe join, su). */
+    static void showScanBusySnackbar(int messageResId){
+        runInHandler(new Runnable(){
+            @Override
+            public void run(){
+                if(rootView == null) return;
+                dismissScanBusySnackbar();
+                scanBusySnackbar = Snackbar.make(rootView, messageResId, Snackbar.LENGTH_INDEFINITE);
+                scanBusySnackbar.show();
+            }
+        });
+    }
+
+    static void dismissScanBusySnackbar(){
+        runInHandler(new Runnable(){
+            @Override
+            public void run(){
+                if(scanBusySnackbar != null){
+                    scanBusySnackbar.dismiss();
+                    scanBusySnackbar = null;
+                }
+            }
+        });
+    }
+
+    static void showBootkaliPreparingSnackbar(){
+        runInHandler(new Runnable(){
+            @Override
+            public void run(){
+                if(rootView == null) return;
+                dismissBootkaliPreparingSnackbar();
+                bootkaliPreparingSnackbar = Snackbar.make(rootView, R.string.bootkali_preparing_toast, Snackbar.LENGTH_INDEFINITE);
+                bootkaliPreparingSnackbar.show();
+            }
+        });
+    }
+
+    static void dismissBootkaliPreparingSnackbar(){
+        runInHandler(new Runnable(){
+            @Override
+            public void run(){
+                if(bootkaliPreparingSnackbar != null){
+                    bootkaliPreparingSnackbar.dismiss();
+                    bootkaliPreparingSnackbar = null;
+                }
+            }
+        });
+    }
+
+    /**
+     * Same UI path as {@link WatchdogTask#onProgressUpdate(String...)} for errors raised outside the task
+     * (e.g. chroot airodump start deadline on the main {@link Handler}).
+     */
+    public static void publishWatchdogError(final String title){
+        if(appContext == null) return;
+        runInHandler(new Runnable(){
+            @Override
+            public void run(){
+                if(background){
+                    error_notif.setContentTitle(appContext.getString(R.string.watchdog_notif_title));
+                    error_notif.setContentText(title);
+                    mNotificationManager.notify(1, error_notif.build());
+                }else{
+                    ErrorDialog dialog = new ErrorDialog();
+                    dialog.setTitle(title);
+                    dialog.setMessage(appContext.getString(R.string.watchdog_message));
+                    dialog.show(mFragmentManager, "ErrorDialog");
+                }
+            }
+        });
     }
 
     static void load(){
@@ -1115,7 +1600,7 @@ public class MainActivity extends AppCompatActivity{
     public boolean onOptionsItemSelected(MenuItem item){
         switch(item.getItemId()){
             case R.id.reset:
-                stop(PROCESS_AIRODUMP);
+                Airodump.stop(false);
                 Tile.clear();
                 Tile.onCountsChanged();
                 Airodump.startClean();
@@ -1158,7 +1643,7 @@ public class MainActivity extends AppCompatActivity{
         mNotificationManager.cancelAll();
         CustomAction.save();
         watchdogTask.cancel(true);
-        stop(PROCESS_AIRODUMP);
+        Airodump.stop(false);
         stop(PROCESS_AIREPLAY);
         stop(PROCESS_MDK_BF);
         stop(PROCESS_MDK_DOS);
@@ -1168,6 +1653,7 @@ public class MainActivity extends AppCompatActivity{
         RootFile.finish();
         Shell.exitAll();
         stopService(new Intent(this, PersistenceService.class));
+        NethunterChrootSession.shutdown();
         super.onDestroy();
         System.exit(0);
     }

@@ -31,6 +31,7 @@ import java.util.List;
 import static com.hijacker.MainActivity.actions_path;
 import static com.hijacker.MainActivity.aireplay_dir;
 import static com.hijacker.MainActivity.airodump_dir;
+import static com.hijacker.MainActivity.toolsFromNethunterChroot;
 import static com.hijacker.MainActivity.debug;
 import static com.hijacker.MainActivity.mFragmentManager;
 import static com.hijacker.MainActivity.iface;
@@ -71,6 +72,7 @@ class CustomAction{
 
     void run(Shell shell, @NonNull Device dev){
         shell.run("export IFACE=\"" + iface + '\"');
+        shell.run("export HIJACKER_NH_CHROOT_TOOLS=\"" + (toolsFromNethunterChroot ? "1" : "0") + '\"');
         shell.run("export PREFIX=\"" + prefixForExec() + '\"');
         shell.run("export AIRODUMP_DIR=\"" + airodump_dir + '\"');
         shell.run("export AIREPLAY_DIR=\"" + aireplay_dir + '\"');

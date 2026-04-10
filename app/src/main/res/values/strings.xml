@@ -175,6 +175,12 @@
     <string name="watchdog_message">This could be caused by improper installation of the tools, WiFi card not in monitor mode or improperly installed/configured.</string>
     <string name="airodump_still_running">Airodump is still running!</string>
     <string name="airodump_not_running">Airodump is not running!</string>
+    <string name="bootkali_preparing_toast">NetHunter is preparing the Kali chroot (bootkali). The scan will continue once it is ready.</string>
+    <string name="airodump_watchdog_nethunter_toast">If the chroot was still starting, wait for bootkali to finish, then tap Start again.</string>
+    <string name="airodump_stopping_scan">Stopping scan…</string>
+    <string name="airodump_chroot_starting">Starting airodump in Kali chroot…</string>
+    <string name="airodump_chroot_latched">Scan active (chroot).</string>
+    <string name="airodump_chroot_start_timeout">Airodump produced no output from the chroot in time. Check bootkali, monitor mode, and wlan in NetHunter.</string>
     <string name="aireplay_still_running">Aireplay is still running!</string>
     <string name="aireplay_not_running">Aireplay is not running!</string>
     <string name="mdk_still_running">MDK3 is still running!</string>

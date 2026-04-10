@@ -112,6 +112,19 @@ class Shell{
      * (single-string form splits on spaces). Falls back to plain {@code su -c} if {@code -mm} cannot start.
      */
     static Process execSuC(String shellCommand) throws IOException{
+        MainActivity.prepareNethunterChrootBeforeExec(shellCommand);
+        Process sessionProc = NethunterChrootSession.tryExecViaSession(shellCommand);
+        if(sessionProc != null){
+            MainActivity.last_action = System.currentTimeMillis();
+            return sessionProc;
+        }
+        Process p = execSuCImpl(shellCommand);
+        MainActivity.last_action = System.currentTimeMillis();
+        return p;
+    }
+
+    /** Root one-shot without NetHunter prep (used to run {@code bootkali_init} from prep). */
+    static Process execSuCImpl(String shellCommand) throws IOException{
         try{
             ProcessBuilder pb = new ProcessBuilder("su", "-mm", "-c", shellCommand);
             pb.redirectErrorStream(true);

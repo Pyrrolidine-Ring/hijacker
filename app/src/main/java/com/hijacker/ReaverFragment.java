@@ -51,24 +51,20 @@ import static com.hijacker.MainActivity.CHROOT_BIN_MISSING;
 import static com.hijacker.MainActivity.CHROOT_DIR_MISSING;
 import static com.hijacker.MainActivity.CHROOT_FOUND;
 import static com.hijacker.MainActivity.FRAGMENT_REAVER;
-import static com.hijacker.MainActivity.PROCESS_AIRODUMP;
 import static com.hijacker.MainActivity.PROCESS_REAVER;
 import static com.hijacker.MainActivity.background;
 import static com.hijacker.MainActivity.bootkali_init_bin;
 import static com.hijacker.MainActivity.isNetHunterScriptsBootkaliPath;
 import static com.hijacker.MainActivity.checkChroot;
 import static com.hijacker.Shell.execSuC;
-import static com.hijacker.MainActivity.cont_on_fail;
 import static com.hijacker.MainActivity.currentFragment;
-import static com.hijacker.MainActivity.custom_chroot_cmd;
 import static com.hijacker.MainActivity.debug;
 import static com.hijacker.MainActivity.iface;
 import static com.hijacker.MainActivity.last_action;
 import static com.hijacker.MainActivity.mFragmentManager;
-import static com.hijacker.MainActivity.monstart;
-import static com.hijacker.MainActivity.prefixForExec;
+import static com.hijacker.MainActivity.cmdReaver;
+import static com.hijacker.MainActivity.getChrootEnv;
 import static com.hijacker.MainActivity.progress;
-import static com.hijacker.MainActivity.reaver_dir;
 import static com.hijacker.MainActivity.refreshDrawer;
 import static com.hijacker.MainActivity.runInHandler;
 import static com.hijacker.MainActivity.stop;
@@ -280,40 +276,7 @@ public class ReaverFragment extends Fragment{
         super.onStop();
     }
     static String get_chroot_env(final Activity activity){
-        // add strings here , they will be in the kali env
-        String[] ENV = {
-                "USER=root",
-                "SHELL=/bin/bash",
-                "MAIL=/var/mail/root",
-                "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-                "TERM=linux",
-                "HOME=/root",
-                "LOGNAME=root",
-                "SHLVL=1",
-                "YOU_KNOW_WHAT=THIS_IS_KALI_LINUX_NETHUNER_FROM_JAVA_BINKY"
-        };
-        String ENV_OUT = "";
-        for (String aENV : ENV) {
-            ENV_OUT = ENV_OUT + "export " + aENV + " && ";
-        }
-        if(monstart){
-            ENV_OUT += "source monstart-nh";
-            ENV_OUT += cont_on_fail ? "; " : " && ";
-        }
-        if(!custom_chroot_cmd.equals("")){
-            if(custom_chroot_cmd.contains("'") && activity!=null){
-                runInHandler(new Runnable(){
-                    @Override
-                    public void run(){
-                        Toast.makeText(activity, activity.getString(R.string.custom_chroot_cmd_illegal), Toast.LENGTH_SHORT).show();
-                    }
-                });
-            }else{
-                ENV_OUT += custom_chroot_cmd;
-                ENV_OUT += cont_on_fail ? "; " : " && ";
-            }
-        }
-        return ENV_OUT;
+        return MainActivity.getChrootEnv(activity);
     }
     class ReaverTask extends AsyncTask<Void, String, Boolean>{
         String pinDelay, lockedDelay;
@@ -354,7 +317,7 @@ public class ReaverFragment extends Fragment{
         @Override
         protected Boolean doInBackground(Void... params){
             last_action = System.currentTimeMillis();
-            stop(PROCESS_AIRODUMP);            //Can't have channels changing from anywhere else
+            Airodump.stop(false);            //Can't have channels changing from anywhere else
             try{
                 BufferedReader out;
                 String args = "-i " + iface + " -vv";
@@ -373,7 +336,7 @@ public class ReaverFragment extends Fragment{
                         execSuC(bootkali_init_bin);
                     }
                     args += " -K 1";
-                    cmd = "chroot " + MainActivity.chroot_dir + " /bin/bash -c \'" + get_chroot_env(getActivity()) + "reaver " + args + "\'";
+                    cmd = "chroot " + MainActivity.chroot_dir + " /bin/bash -c \'" + getChrootEnv(getActivity()) + "reaver " + args + "\'";
                     publishProgress("\nRunning: " + cmd + '\n');
                     ProcessBuilder pb = new ProcessBuilder("su");
                     pb.redirectErrorStream(true);
@@ -383,7 +346,7 @@ public class ReaverFragment extends Fragment{
                     in.print(cmd + "\nexit\n");
                     in.flush();
                 }else{
-                    cmd = prefixForExec() + " " + reaver_dir + " " + args;
+                    cmd = cmdReaver(getActivity(), args);
                     publishProgress("Running: su -c " + cmd);
                     Process dc = execSuC(cmd);
                     out = new BufferedReader(new InputStreamReader(dc.getInputStream()));

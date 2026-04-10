@@ -224,6 +224,7 @@ public class InstallFirmwareDialog extends DialogFragment {
         if(init){
             init = false;
             mDrawerLayout.openDrawer(GravityCompat.START);
+            Log.i("HIJACKER/autostart", "InstallFirmwareDialog onDismiss -> main()");
             ((MainActivity)getActivity()).main();
         }
     }
@@ -235,7 +236,7 @@ public class InstallFirmwareDialog extends DialogFragment {
         boolean start_airodump = false;
         if(getPIDs(PROCESS_AIRODUMP).size()>0){
             start_airodump = true;
-            stop(PROCESS_AIRODUMP);
+            Airodump.stop(false);
         }
         WifiManager wifiManager = (WifiManager) getActivity().getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         wifiManager.setWifiEnabled(false);

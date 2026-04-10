@@ -20,7 +20,6 @@ package com.hijacker;
 import android.content.Context;
 import android.os.AsyncTask;
 import android.util.Log;
-
 import java.util.List;
 
 import static com.hijacker.MDKFragment.ados;
@@ -37,11 +36,14 @@ import static com.hijacker.MainActivity.error_notif;
 import static com.hijacker.MainActivity.getPIDs;
 import static com.hijacker.MainActivity.last_action;
 import static com.hijacker.MainActivity.mFragmentManager;
+import static com.hijacker.MainActivity.watchdogAirodumpGraceUntilMs;
 import static com.hijacker.MainActivity.mNotificationManager;
 import static com.hijacker.MainActivity.stop;
+import static com.hijacker.MainActivity.toolsFromNethunterChroot;
 
 class WatchdogTask extends AsyncTask<Void, String, Boolean>{
     static final int SLEEP_TIME = 5000, PAUSE_TIME = 1000;
+    private static long lastNhOrphanAirodumpLogMs;
     Context con;
     WatchdogTask(Context context){
         this.con = context;
@@ -53,20 +55,54 @@ class WatchdogTask extends AsyncTask<Void, String, Boolean>{
         }
     }
     void check(int process, boolean running, String stillRunning, String notRunning) throws InterruptedException{
+        if(process == PROCESS_AIRODUMP && !toolsFromNethunterChroot){
+            long until = watchdogAirodumpGraceUntilMs;
+            if(until != 0 && System.currentTimeMillis() < until){
+                if(debug) Log.d("HIJACKER/watchdog", "skipping AIRODUMP check (spawn grace, bundled)");
+                return;
+            }
+        }
+        /*
+         * NetHunter Kali chroot: host pidof seldom matches wrapped airodump-ng. First stdout line
+         * ({@link Airodump#isChrootStreamLatched()}) and the "no output" case are handled in
+         * {@link Airodump} via {@link android.os.Handler} callbacks — no wall-clock polling here.
+         */
+        if(process == PROCESS_AIRODUMP && toolsFromNethunterChroot && running){
+            if(Airodump.isChrootStreamLatched()){
+                /* Steady state: stream is source of truth; avoid log spam every ~5s. */
+            }else if(debug){
+                Log.d("HIJACKER/watchdog", "NH chroot airodump awaiting stream latch (deadline in Airodump)");
+            }
+            sleep();
+            if(isCancelled()) throw new InterruptedException();
+            return;
+        }
         sleep();
         if(isCancelled()) throw new InterruptedException();
 
         List<Integer> list = getPIDs(process);
-        if(running && list.size()==0){
+        if(running && list != null && list.size()==0){
             //process not running
             publishProgress(notRunning);
             stop(process);
-        }else if(!running && list.size()>0){
-            //process still running
-            stop(process);      //Try to stop it
-            if(getPIDs(process).size()>0){
-                //Didn't work
-                publishProgress(stillRunning);
+        }else if(!running && list != null && list.size()>0){
+            /*
+             * NetHunter pooled chroot: PID can linger while {@code running} is false during handoff, or
+             * the JNI reader ends before {@code kill} completes — this branch spams "still running" and
+             * fights user restarts. Rely on explicit {@link MainActivity#stop(int)} for orphans.
+             */
+            if(process == PROCESS_AIRODUMP && toolsFromNethunterChroot){
+                long now = System.currentTimeMillis();
+                if(debug && now - lastNhOrphanAirodumpLogMs > 30000L){
+                    lastNhOrphanAirodumpLogMs = now;
+                    Log.d("HIJACKER/watchdog", "ignore orphan airodump PID (NH chroot); if this persists, stop did not kill in-chroot airodump");
+                }
+            }else{
+                stop(process);
+                List<Integer> again = getPIDs(process);
+                if(again != null && again.size() > 0){
+                    publishProgress(stillRunning);
+                }
             }
         }
     }

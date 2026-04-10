@@ -42,12 +42,11 @@ import static com.hijacker.MainActivity.PROCESS_REAVER;
 import static com.hijacker.MainActivity.checkChroot;
 import static com.hijacker.MainActivity.iface;
 import static com.hijacker.MainActivity.last_action;
-import static com.hijacker.MainActivity.mdk3bf_dir;
+import static com.hijacker.MainActivity.cmdAireplay;
+import static com.hijacker.MainActivity.cmdAirodump;
+import static com.hijacker.MainActivity.cmdMdk3Bf;
+import static com.hijacker.MainActivity.cmdReaver;
 import static com.hijacker.MainActivity.notif_on;
-import static com.hijacker.MainActivity.prefixForExec;
-import static com.hijacker.MainActivity.airodump_dir;
-import static com.hijacker.MainActivity.aireplay_dir;
-import static com.hijacker.MainActivity.reaver_dir;
 import static com.hijacker.MainActivity.enable_monMode;
 import static com.hijacker.MainActivity.getPIDs;
 import static com.hijacker.MainActivity.load;
@@ -68,16 +67,16 @@ public class TestDialog extends DialogFragment {
         public void run(){
             final boolean results[] = {false, false, false, false, false};
             final String cmdMonMode = enable_monMode;
-            final String innerAirodump = prefixForExec() + " " + airodump_dir + " " + iface;
-            final String innerAireplay = prefixForExec() + " " + aireplay_dir + " --deauth 0 -a 11:22:33:44:55:66 " + iface;
-            final String innerMdk = prefixForExec() + " " + mdk3bf_dir + " " + iface + " b -m";
-            final String innerReaver = prefixForExec() + " " + reaver_dir + " -i " + iface + " -b 00:11:22:33:44:55 -c 2";
+            final String innerAirodump = cmdAirodump(iface);
+            final String innerAireplay = cmdAireplay("--deauth 0 -a 11:22:33:44:55:66 " + iface);
+            final String innerMdk = cmdMdk3Bf(iface + " b -m");
+            final String innerReaver = cmdReaver(null, "-i " + iface + " -b 00:11:22:33:44:55 -c 2");
             final String cmdAirodump = "su -c " + innerAirodump;
             final String cmdAireplay = "su -c " + innerAireplay;
             final String cmdMdk = "su -c " + innerMdk;
             final String cmdReaver = "su -c " + innerReaver;
             try{
-                stop(PROCESS_AIRODUMP);
+                Airodump.stop(false);
                 stop(PROCESS_AIREPLAY);
                 stop(PROCESS_MDK_BF);
                 stop(PROCESS_MDK_DOS);
@@ -109,7 +108,7 @@ public class TestDialog extends DialogFragment {
 
                 if(getPIDs(PROCESS_AIRODUMP).size()==0) thread.interrupt();
                 else{
-                    stop(PROCESS_AIRODUMP);
+                    Airodump.stop(false);
                     last_action = System.currentTimeMillis() + 10000;
                     results[0] = true;
                 }
@@ -221,7 +220,7 @@ public class TestDialog extends DialogFragment {
                     }
                 });
             }finally{
-                stop(PROCESS_AIRODUMP);
+                Airodump.stop(false);
                 stop(PROCESS_AIREPLAY);
                 stop(PROCESS_MDK_BF);
                 stop(PROCESS_REAVER);

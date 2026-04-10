@@ -18,14 +18,19 @@ package com.hijacker;
  */
 
 import com.google.android.material.snackbar.Snackbar;
+import android.content.Context;
 import android.util.Log;
 
-import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Pattern;
 
 import static com.hijacker.AP.getAPByMac;
-import static com.hijacker.MainActivity.airodump_dir;
+import static com.hijacker.MainActivity.PROCESS_AIRODUMP;
+import static com.hijacker.MainActivity.cmdAirodump;
+import static com.hijacker.MainActivity.toolsFromNethunterChroot;
 import static com.hijacker.MainActivity.always_cap;
 import static com.hijacker.MainActivity.busybox;
 import static com.hijacker.MainActivity.cap_dir;
@@ -37,7 +42,6 @@ import static com.hijacker.MainActivity.getLastLine;
 import static com.hijacker.MainActivity.iface;
 import static com.hijacker.MainActivity.last_action;
 import static com.hijacker.MainActivity.notification;
-import static com.hijacker.MainActivity.prefixForExec;
 import static com.hijacker.MainActivity.refreshState;
 import static com.hijacker.MainActivity.rootView;
 import static com.hijacker.MainActivity.runInHandler;
@@ -49,8 +53,101 @@ import static com.hijacker.Shell.getFreeShell;
 import static com.hijacker.Shell.runOne;
 
 class Airodump{
+    /** CSI: ESC + control sequence (airodump-ncurses pollutes lines; breaks fixed-column JNI parse). */
+    private static final Pattern TERMINAL_CSI7 = Pattern.compile("\u001B\\[[\\x30-\\x3F]*[\\x20-\\x2F]*[\\x40-\\x7E]");
+    private static final Pattern TERMINAL_OSC = Pattern.compile("\u001B\\][^\u0007]*\u0007");
+    /** If ESC is lost in the stream, erase-in-line fragments like {@code [0K} still shift columns. */
+    private static final Pattern ORPHAN_ERASE_LINE = Pattern.compile("\\[[0-9;]*K");
+    private static final Pattern ORPHAN_ERASE_DISP = Pattern.compile("\\[[0-9;]*J");
+
+    static String stripAirodumpTerminalEscapes(String line){
+        if(line == null || line.isEmpty()) return line;
+        String s = TERMINAL_CSI7.matcher(line).replaceAll("");
+        s = TERMINAL_OSC.matcher(s).replaceAll("");
+        s = ORPHAN_ERASE_LINE.matcher(s).replaceAll("");
+        s = ORPHAN_ERASE_DISP.matcher(s).replaceAll("");
+        return s;
+    }
+
+    /**
+     * Drain airodump's merged stdout/stderr into {@link #main(String, int)}.
+     * Uses {@code \r} and {@code \n} as line boundaries — {@code readLine()} alone can block forever
+     * on ncurses-style redraws.
+     */
+    /** Bumped on every {@link #stop(boolean)} and each {@link #start()} so stale workers exit after blocking in {@code execSuC}/prepare. */
+    private static volatile int airodumpWorkerEpoch = 0;
+
+    private static void pumpAirodumpUiStream(InputStream rawIn, int layout, int workerEpoch) throws IOException{
+        InputStreamReader isr = new InputStreamReader(rawIn, StandardCharsets.UTF_8);
+        StringBuilder sb = new StringBuilder(1024);
+        boolean nhFirstByteNoted = false;
+        while(Airodump.isRunning() && workerEpoch == airodumpWorkerEpoch){
+            int c = isr.read();
+            if(c < 0) break;
+            if(toolsFromNethunterChroot && !nhFirstByteNoted){
+                nhFirstByteNoted = true;
+                noteChrootAirodumpStreamAlive();
+            }
+            if(c == '\r' || c == '\n'){
+                flushAirodumpUiLine(sb, layout);
+            }else if(sb.length() < 32768){
+                sb.append((char)c);
+            }
+        }
+        flushAirodumpUiLine(sb, layout);
+    }
+
+    /** First byte from merged stdout/stderr: cancel NH watchdog without waiting for a full line (\\r/\\n). */
+    private static void noteChrootAirodumpStreamAlive(){
+        if(!toolsFromNethunterChroot || chrootStreamLatched) return;
+        MainActivity.handler.removeCallbacks(chrootFirstOutputTimeoutRunnable);
+        chrootStreamLatched = true;
+        last_action = System.currentTimeMillis();
+        MainActivity.dismissScanBusySnackbar();
+        if(rootView != null){
+            runInHandler(new Runnable(){
+                @Override
+                public void run(){
+                    Snackbar.make(rootView, R.string.airodump_chroot_latched, Snackbar.LENGTH_SHORT).show();
+                }
+            });
+        }
+    }
+
+    private static void flushAirodumpUiLine(StringBuilder sb, int layout){
+        if(sb.length() == 0) return;
+        if(toolsFromNethunterChroot && !chrootStreamLatched){
+            noteChrootAirodumpStreamAlive();
+        }
+        main(stripAirodumpTerminalEscapes(sb.toString()), layout);
+        sb.setLength(0);
+    }
+
+    /**
+     * If {@link R.integer#nh_chroot_airodump_first_output_deadline_ms} is unavailable (e.g. tests), use this.
+     */
+    private static final int NH_CHROOT_FIRST_OUTPUT_FALLBACK_MS = 120_000;
     private static int channel = 0;
-    private static boolean forWPA = false, forWEP = false, running = false;
+    private static boolean forWPA = false, forWEP = false;
+    /** Written from main thread in {@link #startInner}; read from pump thread — must be visible across threads. */
+    private static volatile boolean running = false;
+    /** Set when first line is read from the chroot airodump stream. */
+    private static volatile boolean chrootStreamLatched;
+    /** Fires on main thread if chroot airodump produces no stdout before deadline; cancelled on first line. */
+    private static final Runnable chrootFirstOutputTimeoutRunnable = new Runnable(){
+        @Override
+        public void run(){
+            if(!toolsFromNethunterChroot || !running || chrootStreamLatched)
+                return;
+            MainActivity.dismissScanBusySnackbar();
+            Context ctx = MainActivity.appContext;
+            String title = ctx != null
+                    ? ctx.getString(R.string.airodump_chroot_start_timeout)
+                    : "Airodump chroot produced no output in time.";
+            MainActivity.publishWatchdogError(title);
+            MainActivity.stop(PROCESS_AIRODUMP);
+        }
+    };
     private static String mac = null;
     private static String capFile = null;
     final static Runnable cap_runnable = new Runnable(){
@@ -87,7 +184,17 @@ class Airodump{
     static Thread cap_thread = new Thread(cap_runnable);
 
     static void reset(){
-        stop();
+        stop(false);
+        clearScanOptions();
+    }
+
+    /**
+     * Reset BSSID/channel/capture flags without {@link #stop(boolean)}. Use when the caller already tore
+     * the scan down (e.g. {@link MainActivity#main()} after {@link #stop(boolean)}) so autostart matches
+     * toolbar {@link #start()} — one {@code stop} + spawn instead of {@link #reset()} + {@link #start()}
+     * (two stops), which chained badly with NetHunter {@code killall}/su and produced immediate EOF.
+     */
+    static void clearScanOptions(){
         channel = 0;
         forWPA = false;
         forWEP = false;
@@ -159,39 +266,122 @@ class Airodump{
         setChannel(ch);
         start();
     }
+
+    private static void scheduleChrootFirstOutputDeadline(){
+        if(!toolsFromNethunterChroot) return;
+        MainActivity.handler.removeCallbacks(chrootFirstOutputTimeoutRunnable);
+        int ms = NH_CHROOT_FIRST_OUTPUT_FALLBACK_MS;
+        if(MainActivity.appContext != null){
+            ms = MainActivity.appContext.getResources().getInteger(R.integer.nh_chroot_airodump_first_output_deadline_ms);
+        }
+        MainActivity.handler.postDelayed(chrootFirstOutputTimeoutRunnable, ms);
+    }
+
     static void start(){
-        String cmd = prefixForExec() + " " + airodump_dir + " --update 1 --berlin 1 ";
+        startInner(true, true);
+    }
 
-        if(forWPA) cmd += "-w " + cap_dir + "/handshake ";
-        else if(forWEP) cmd += "--ivs -w " + cap_dir + "/wep_ivs ";
-        else if(always_cap) cmd += "-w " + cap_dir + "/cap ";
+    /**
+     * After {@link MainActivity#main()}: that path already ran {@code runOne(enable_monMode)} and
+     * {@link #stop(boolean)}. Skip both the duplicate mon toggle and the leading stop so we do not
+     * re-enter monitor mode and tear down again milliseconds before the first chroot {@code execSuC}.
+     */
+    static void startAfterMainStopped(){
+        startInner(false, false);
+    }
 
-        if(channel!=0) cmd += "--channel " + channel + " ";
+    private static void startInner(boolean leadingStop, boolean runEnableMonStep){
+        // Entire argv tail must be inside one cmdAirodump() call so NetHunter chroot's
+        // bash -c '…' single-quoted string is not closed before iface (see HIJACKER/Airodump.start log).
+        StringBuilder tail = new StringBuilder("--update 1 --berlin 1 ");
+        if(forWPA) tail.append("-w ").append(cap_dir).append("/handshake ");
+        else if(forWEP) tail.append("--ivs -w ").append(cap_dir).append("/wep_ivs ");
+        else if(always_cap) tail.append("-w ").append(cap_dir).append("/cap ");
+        if(channel != 0) tail.append("--channel ").append(channel).append(' ');
+        if(mac != null) tail.append("--bssid ").append(mac).append(' ');
+        tail.append(iface);
+        String cmd = cmdAirodump(tail.toString());
 
-        if(mac!=null) cmd += "--bssid " + mac + " ";
-
-        cmd += iface;
-
-        if(enable_on_airodump) runOne(enable_monMode);
-        stop();
+        if(runEnableMonStep && enable_on_airodump) runOne(enable_monMode);
+        if(leadingStop){
+            stop(false);
+        }
 
         final String final_cmd = cmd;
+        final int workerEpoch = ++airodumpWorkerEpoch;
         running = true;
+        chrootStreamLatched = false;
+        /* Bundled binary: short PID grace. Chroot: latch + {@link #chrootFirstOutputTimeoutRunnable}, not pidof. */
+        MainActivity.watchdogAirodumpGraceUntilMs = toolsFromNethunterChroot
+                ? 0L
+                : System.currentTimeMillis() + 14000L;
+        scheduleChrootFirstOutputDeadline();
         new Thread(new Runnable(){
             @Override
             public void run(){
-                if(debug) Log.d("HIJACKER/Airodump.start", "su -c " + final_cmd);
                 try{
-                    int mode = channel==0 ? 0 : 1;
-                    Process process = execSuC(final_cmd);
-                    last_action = System.currentTimeMillis();
-                    // execSuC merges stderr into stdout; airodump-ng writes the live UI to stderr.
-                    BufferedReader in = new BufferedReader(new InputStreamReader(process.getInputStream()));
-                    String buffer;
-                    while(Airodump.isRunning() && (buffer = in.readLine())!=null){
-                        main(buffer, mode);
+                    // JNI: 0/1 legacy fixed grid; 2 multi-chan; 3 single-chan (+RXQ). Kali uses dynamic-width rows.
+                    int layout;
+                    if(toolsFromNethunterChroot){
+                        layout = channel == 0 ? 2 : 3;
+                    }else{
+                        layout = channel == 0 ? 0 : 1;
                     }
-                }catch(IOException e){ Log.e("HIJACKER/Exception", "Caught Exception in Airodump.start() read thread: " + e.toString()); }
+                    last_action = System.currentTimeMillis();
+                    /*
+                     * NetHunter: always a dedicated {@code su → chroot bash -c 'script…'} process.
+                     * Streaming airodump through the persistent session bash + pipe relay is fragile (pipe
+                     * backpressure deadlock, shared BufferedReader, TTY redraws).
+                     */
+                    Log.i("HIJACKER/autostart", "Airodump worker execSuC begin epoch=" + workerEpoch + " nhChroot=" + toolsFromNethunterChroot + " leadingStop=" + leadingStop);
+                    Process process = execSuC(final_cmd);
+                    if(workerEpoch != airodumpWorkerEpoch){
+                        Log.w("HIJACKER/autostart", "Airodump worker discarding process (stale epoch) mine=" + workerEpoch + " current=" + airodumpWorkerEpoch);
+                        process.destroy();
+                        return;
+                    }
+                    if(debug) Log.d("HIJACKER/Airodump.start", "su -c " + final_cmd);
+                    InputStream airoStream = process.getInputStream();
+                    last_action = System.currentTimeMillis();
+                    pumpAirodumpUiStream(airoStream, layout, workerEpoch);
+                    Log.i("HIJACKER/autostart", "Airodump pump exit epoch=" + workerEpoch + " running=" + isRunning()
+                            + " epochMatch=" + (workerEpoch == airodumpWorkerEpoch)
+                            + " (if running+match, stream hit EOF — child exited or closed stdout)");
+                    if(workerEpoch == airodumpWorkerEpoch){
+                        try{
+                            int exitCode = process.waitFor();
+                            Log.i("HIJACKER/autostart", "Airodump su/chroot pipeline waitFor exitCode=" + exitCode);
+                        }catch(InterruptedException ie){
+                            Thread.currentThread().interrupt();
+                            Log.w("HIJACKER/autostart", "Airodump process.waitFor interrupted");
+                        }
+                    }
+                }catch(IOException e){
+                    Log.e("HIJACKER/Exception", "Caught Exception in Airodump.start() read thread: " + e.toString());
+                    Log.e("HIJACKER/autostart", "Airodump worker IOException epoch=" + workerEpoch + " msg=" + e.getMessage());
+                }
+                finally{
+                    if(workerEpoch != airodumpWorkerEpoch){
+                        return;
+                    }
+                    MainActivity.handler.removeCallbacks(chrootFirstOutputTimeoutRunnable);
+                    MainActivity.dismissScanBusySnackbar();
+                    running = false;
+                    chrootStreamLatched = false;
+                    MainActivity.watchdogAirodumpGraceUntilMs = 0;
+                    last_action = System.currentTimeMillis();
+                    runInHandler(new Runnable(){
+                        @Override
+                        public void run(){
+                            if(menu!=null){
+                                menu.getItem(1).setIcon(R.drawable.start_drawable);
+                                menu.getItem(1).setTitle(R.string.start);
+                            }
+                            refreshState();
+                            notification();
+                        }
+                    });
+                }
             }
         }).start();
         if(forWPA || forWEP || always_cap){
@@ -209,48 +399,93 @@ class Airodump{
                     menu.getItem(1).setIcon(R.drawable.stop_drawable);
                     menu.getItem(1).setTitle(R.string.stop);
                 }
+                if(toolsFromNethunterChroot){
+                    MainActivity.showScanBusySnackbar(R.string.airodump_chroot_starting);
+                }
                 refreshState();
                 notification();
             }
         });
     }
+
     static void stop(){
+        stop(true);
+    }
+
+    /**
+     * @param updateUi {@code false} when tearing down immediately before {@link #start()} (avoids toolbar flicker).
+     */
+    static void stop(boolean updateUi){
+        airodumpWorkerEpoch++;
+        MainActivity.handler.removeCallbacks(chrootFirstOutputTimeoutRunnable);
         last_action = System.currentTimeMillis();
         running = false;
-        runInHandler(new Runnable(){
-            @Override
-            public void run(){
-                if(menu!=null){
-                    menu.getItem(1).setIcon(R.drawable.start_drawable);
-                    menu.getItem(1).setTitle(R.string.start);
+        chrootStreamLatched = false;
+        if(updateUi){
+            MainActivity.watchdogAirodumpGraceUntilMs = 0;
+            MainActivity.dismissScanBusySnackbar();
+            MainActivity.showScanBusySnackbar(R.string.airodump_stopping_scan);
+            runInHandler(new Runnable(){
+                @Override
+                public void run(){
+                    if(menu!=null){
+                        menu.getItem(1).setIcon(R.drawable.start_drawable);
+                        menu.getItem(1).setTitle(R.string.start);
+                    }
                 }
-            }
-        });
-        stopWPA();
-        Shell shell = getFreeShell();
-        if(delete_extra && (forWPA || forWEP || always_cap)){
-            String file_prefix = getCapFile();
-            if(file_prefix!=null){
-                file_prefix = file_prefix.substring(0, file_prefix.lastIndexOf("."));
-                shell.run(busybox + " rm -rf " + file_prefix + "*.csv");
-                shell.run(busybox + " rm -rf " + file_prefix + "*.netxml");
-            }
+            });
         }
-        shell.run(busybox + " kill $(" + busybox + " pidof airodump-ng)");
-        shell.done();
-        AP.saveAll();
-        ST.saveAll();
-
-        runInHandler(new Runnable(){
+        stopWPA();
+        final Runnable shellAndSave = new Runnable(){
             @Override
             public void run(){
-                refreshState();
-                notification();
+                if(toolsFromNethunterChroot){
+                    runOne(MainActivity.nethunterChrootToolOneShot(null, "killall -9 airodump-ng 2>/dev/null || pkill -9 airodump-ng 2>/dev/null || true"));
+                }
+                Shell shell = getFreeShell();
+                if(delete_extra && (forWPA || forWEP || always_cap)){
+                    String file_prefix = getCapFile();
+                    if(file_prefix!=null){
+                        file_prefix = file_prefix.substring(0, file_prefix.lastIndexOf("."));
+                        shell.run(busybox + " rm -rf " + file_prefix + "*.csv");
+                        shell.run(busybox + " rm -rf " + file_prefix + "*.netxml");
+                    }
+                }
+                shell.run(busybox + " kill $(" + busybox + " pidof airodump-ng)");
+                shell.done();
+                AP.saveAll();
+                ST.saveAll();
             }
-        });
+        };
+        if(updateUi){
+            new Thread(new Runnable(){
+                @Override
+                public void run(){
+                    try{
+                        shellAndSave.run();
+                    }finally{
+                        runInHandler(new Runnable(){
+                            @Override
+                            public void run(){
+                                MainActivity.dismissScanBusySnackbar();
+                                refreshState();
+                                notification();
+                            }
+                        });
+                    }
+                }
+            }, "HIJACKER/airodump-stop").start();
+        }else{
+            shellAndSave.run();
+        }
     }
     static boolean isRunning(){
         return running;
+    }
+
+    /** NetHunter watchdog: first stdout line seen — do not use host {@code pidof} as ground truth. */
+    static boolean isChrootStreamLatched(){
+        return chrootStreamLatched;
     }
     public static void addAP(String essid, String mac, String enc, String cipher, String auth,
                              int pwr, int beacons, int data, int ivs, int ch){

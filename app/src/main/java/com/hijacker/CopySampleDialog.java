@@ -24,18 +24,17 @@ import android.content.DialogInterface;
 import android.os.Bundle;
 import androidx.appcompat.app.AlertDialog;
 
-import static com.hijacker.MainActivity.aircrack_dir;
-import static com.hijacker.MainActivity.aireplay_dir;
-import static com.hijacker.MainActivity.airodump_dir;
 import static com.hijacker.MainActivity.cap_dir;
 import static com.hijacker.MainActivity.chroot_dir;
+import static com.hijacker.MainActivity.cmdAircrack;
+import static com.hijacker.MainActivity.cmdAireplay;
+import static com.hijacker.MainActivity.cmdAirodump;
+import static com.hijacker.MainActivity.cmdMdk3Bf;
+import static com.hijacker.MainActivity.cmdReaver;
 import static com.hijacker.MainActivity.copy;
+import static com.hijacker.MainActivity.getChrootEnv;
 import static com.hijacker.MainActivity.iface;
 import static com.hijacker.MainActivity.background;
-import static com.hijacker.MainActivity.mdk3bf_dir;
-import static com.hijacker.MainActivity.prefixForExec;
-import static com.hijacker.MainActivity.reaver_dir;
-import static com.hijacker.ReaverFragment.get_chroot_env;
 
 public class CopySampleDialog extends DialogFragment {
     @Override
@@ -52,22 +51,22 @@ public class CopySampleDialog extends DialogFragment {
             public void onClick(DialogInterface dialog, int which) {
                 switch(which){
                     case 0:
-                        copy(aircrack_dir + " " + cap_dir + "/wpa.cap-01.cap", getView());
+                        copy(cmdAircrack(cap_dir + "/wpa.cap-01.cap"), getView());
                         break;
                     case 1:
-                        copy(prefixForExec() + " " + airodump_dir + " " + iface, getView());
+                        copy(cmdAirodump("--update 1 --berlin 1 " + iface), getView());
                         break;
                     case 2:
-                        copy(prefixForExec() + " " + aireplay_dir + " --ignore-negative-one --deauth 0 -a 00:11:22:33:44:55 -c 01:23:45:67:89:0a " + iface, getView());
+                        copy(cmdAireplay("--ignore-negative-one --deauth 0 -a 00:11:22:33:44:55 -c 01:23:45:67:89:0a " + iface), getView());
                         break;
                     case 3:
-                        copy(prefixForExec() + " " + mdk3bf_dir + " " + iface + " b -m", getView());
+                        copy(cmdMdk3Bf(iface + " b -m"), getView());
                         break;
                     case 4:
-                        copy(prefixForExec() + " " + reaver_dir + " -i " + iface + " -vv -b 00:11:22:33:44:55 --channel 6 -L -E -S", getView());
+                        copy(cmdReaver(getActivity(), "-i " + iface + " -vv -b 00:11:22:33:44:55 --channel 6 -L -E -S"), getView());
                         break;
                     case 5:
-                        copy("chroot " + chroot_dir + " /bin/bash -c \'" + get_chroot_env(getActivity()) + "reaver -i " + iface + " -vv -b 00:11:22:33:44:55 --channel 6 -L -E -S\'", getView());
+                        copy("chroot " + chroot_dir + " /bin/bash -c \'" + getChrootEnv(getActivity()) + "reaver -i " + iface + " -vv -b 00:11:22:33:44:55 --channel 6 -L -E -S\'", getView());
                         break;
                 }
                 dismissAllowingStateLoss();

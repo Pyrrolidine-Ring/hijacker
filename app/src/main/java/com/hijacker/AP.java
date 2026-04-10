@@ -33,10 +33,10 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Objects;
 
 import static com.hijacker.IsolatedFragment.is_ap;
 import static com.hijacker.MainActivity.PROCESS_AIREPLAY;
-import static com.hijacker.MainActivity.PROCESS_AIRODUMP;
 import static com.hijacker.MainActivity.PROCESS_MDK_DOS;
 import static com.hijacker.MainActivity.SORT_BEACONS_FRAMES;
 import static com.hijacker.MainActivity.SORT_DATA_FRAMES;
@@ -44,8 +44,8 @@ import static com.hijacker.MainActivity.SORT_ESSID;
 import static com.hijacker.MainActivity.SORT_NOSORT;
 import static com.hijacker.MainActivity.SORT_PWR;
 import static com.hijacker.MainActivity.adapter;
-import static com.hijacker.MainActivity.aireplay_dir;
-import static com.hijacker.MainActivity.airodump_dir;
+import static com.hijacker.MainActivity.cmdAireplay;
+import static com.hijacker.MainActivity.cmdAirodump;
 import static com.hijacker.MainActivity.aliases;
 import static com.hijacker.MainActivity.aliases_file;
 import static com.hijacker.MainActivity.aliases_in;
@@ -54,10 +54,10 @@ import static com.hijacker.MainActivity.copy;
 import static com.hijacker.MainActivity.data_path;
 import static com.hijacker.MainActivity.debug;
 import static com.hijacker.MainActivity.getFixed;
+import static com.hijacker.MainActivity.handler;
 import static com.hijacker.MainActivity.iface;
 import static com.hijacker.MainActivity.isolate;
 import static com.hijacker.MainActivity.mFragmentManager;
-import static com.hijacker.MainActivity.prefixForExec;
 import static com.hijacker.MainActivity.progress;
 import static com.hijacker.MainActivity.runInHandler;
 import static com.hijacker.MainActivity.sort;
@@ -65,6 +65,7 @@ import static com.hijacker.MainActivity.startAireplay;
 import static com.hijacker.MainActivity.startAireplayWEP;
 import static com.hijacker.MainActivity.stop;
 import static com.hijacker.MainActivity.stopWPA;
+import static com.hijacker.MainActivity.toolsFromNethunterChroot;
 import static com.hijacker.MainActivity.target_deauth;
 import static com.hijacker.MainActivity.toSort;
 import static com.hijacker.MainActivity.wpa_runnable;
@@ -190,7 +191,7 @@ class AP extends Device{
         }
     }
     void crack(){
-        stop(PROCESS_AIRODUMP);
+        Airodump.stop(false);
         stop(PROCESS_AIREPLAY);
         adapter.notifyDataSetChanged();
         if(this.sec == WEP){
@@ -348,9 +349,33 @@ class AP extends Device{
                         copy(AP.this.mac, v);
                         break;
                     case 3:
-                        //Watch
+                        // Watch: narrow to this BSSID/channel — restart only if not already locked the same way.
                         MainActivity.isolate(AP.this.mac);
-                        Airodump.startClean(AP.this);
+                        if(!(Airodump.isRunning() && Objects.equals(AP.this.mac, Airodump.getMac())
+                                && Airodump.getChannel() == AP.this.ch)){
+                            if(toolsFromNethunterChroot){
+                                /*
+                                 * Tear down the current chroot airodump immediately on the main thread (same idea
+                                 * as main() before autostart), then delay before startClean so killall/su can settle.
+                                 * A blind delay-only path left the old process running and matched the autostart EOF issue.
+                                 */
+                                Airodump.stop(false);
+                                handler.postDelayed(new Runnable(){
+                                    @Override
+                                    public void run(){
+                                        Airodump.startClean(AP.this);
+                                    }
+                                }, MainActivity.NH_CHROOT_WATCH_RESTART_DELAY_MS);
+                            }else{
+                                runInHandler(new Runnable(){
+                                    @Override
+                                    public void run(){
+                                        Airodump.stop(false);
+                                        Airodump.startClean(AP.this);
+                                    }
+                                });
+                            }
+                        }
                         break;
                     case 4:
                         //attack
@@ -396,7 +421,7 @@ class AP extends Device{
                                         break;
                                     case 2:
                                         //Copy disconnect command
-                                        String str2 = prefixForExec() + " " + aireplay_dir + " --deauth 0 -a " + AP.this.mac + " " + iface;
+                                        String str2 = cmdAireplay("--deauth 0 -a " + AP.this.mac + " " + iface);
                                         copy(str2, v);
                                         break;
                                     case 3:
@@ -418,8 +443,8 @@ class AP extends Device{
                                     case 5:
                                         //copy crack command
                                         String str;
-                                        if(AP.this.sec==WEP) str = prefixForExec() + " " + airodump_dir + " --channel " + AP.this.ch + " --bssid " + AP.this.mac + " --ivs -w " + cap_dir + "/wep_ivs " + iface;
-                                        else str = prefixForExec() + " " + airodump_dir + " --channel " + AP.this.ch + " --bssid " + AP.this.mac + " -w " + cap_dir + "/handshake " + iface;
+                                        if(AP.this.sec==WEP) str = cmdAirodump("--channel " + AP.this.ch + " --bssid " + AP.this.mac + " --ivs -w " + cap_dir + "/wep_ivs " + iface);
+                                        else str = cmdAirodump("--channel " + AP.this.ch + " --bssid " + AP.this.mac + " -w " + cap_dir + "/handshake " + iface);
 
                                         copy(str, v);
                                         break;

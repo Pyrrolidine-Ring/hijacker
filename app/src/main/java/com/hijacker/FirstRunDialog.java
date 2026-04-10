@@ -22,6 +22,7 @@ import android.app.DialogFragment;
 import android.app.FragmentManager;
 import android.content.DialogInterface;
 import android.os.Bundle;
+import android.util.Log;
 import androidx.core.view.GravityCompat;
 import androidx.appcompat.app.AlertDialog;
 
@@ -55,6 +56,7 @@ public class FirstRunDialog extends DialogFragment {
                 //return
                 dismissAllowingStateLoss();
                 mDrawerLayout.openDrawer(GravityCompat.START);
+                Log.i("HIJACKER/autostart", "FirstRunDialog Home -> main()");
                 ((MainActivity)getActivity()).main();
             }
         });

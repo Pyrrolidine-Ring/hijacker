@@ -46,7 +46,7 @@ import java.io.InputStreamReader;
 
 import static com.hijacker.MainActivity.FRAGMENT_CRACK;
 import static com.hijacker.MainActivity.PROCESS_AIRCRACK;
-import static com.hijacker.MainActivity.aircrack_dir;
+import static com.hijacker.MainActivity.cmdAircrack;
 import static com.hijacker.MainActivity.background;
 import static com.hijacker.MainActivity.busybox;
 import static com.hijacker.MainActivity.cap_dir;
@@ -54,7 +54,6 @@ import static com.hijacker.MainActivity.currentFragment;
 import static com.hijacker.MainActivity.debug;
 import static com.hijacker.MainActivity.getLastLine;
 import static com.hijacker.MainActivity.path;
-import static com.hijacker.MainActivity.prefixForExec;
 import static com.hijacker.MainActivity.progress;
 import static com.hijacker.MainActivity.refreshDrawer;
 import static com.hijacker.MainActivity.stop;
@@ -296,7 +295,7 @@ public class CrackFragment extends Fragment{
                     break;
             }
             //Create command
-            cmd = prefixForExec() + " " + aircrack_dir + " " + capfile + " -l " + path + "/aircrack-out.txt -a " + mode;
+            cmd = cmdAircrack(capfile + " -l " + path + "/aircrack-out.txt -a " + mode);
             if(wordlist!=null) cmd += " -w " + wordlist;
             if(mode==WEP){
                 cmd += " -n ";

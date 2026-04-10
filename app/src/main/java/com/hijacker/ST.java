@@ -38,7 +38,7 @@ import static com.hijacker.MainActivity.SORT_BEACONS_FRAMES;
 import static com.hijacker.MainActivity.SORT_DATA_FRAMES;
 import static com.hijacker.MainActivity.SORT_NOSORT;
 import static com.hijacker.MainActivity.SORT_PWR;
-import static com.hijacker.MainActivity.aireplay_dir;
+import static com.hijacker.MainActivity.cmdAireplay;
 import static com.hijacker.MainActivity.aliases;
 import static com.hijacker.MainActivity.aliases_file;
 import static com.hijacker.MainActivity.aliases_in;
@@ -47,7 +47,6 @@ import static com.hijacker.MainActivity.data_path;
 import static com.hijacker.MainActivity.debug;
 import static com.hijacker.MainActivity.getFixed;
 import static com.hijacker.MainActivity.iface;
-import static com.hijacker.MainActivity.prefixForExec;
 import static com.hijacker.MainActivity.runInHandler;
 import static com.hijacker.MainActivity.sort;
 import static com.hijacker.MainActivity.startAireplay;
@@ -252,7 +251,7 @@ class ST extends Device{
                         break;
                     case 3:
                         //copy disconnect command to clipboard
-                        String str = prefixForExec() + " " + aireplay_dir + " --ignore-negative-one --deauth 0 -a " + ST.this.bssid + " -c " + ST.this.mac + " " + iface;
+                        String str = cmdAireplay("--ignore-negative-one --deauth 0 -a " + ST.this.bssid + " -c " + ST.this.mac + " " + iface);
                         copy(str, v);
                         break;
                     case 4:
