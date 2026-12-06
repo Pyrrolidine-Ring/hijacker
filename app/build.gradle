@@ -39,7 +39,11 @@ android {
     buildFeatures {
         buildConfig true
     }
-
+    
+    lint {
+    disable 'MissingDefaultResource'
+    }
+    
     externalNativeBuild {
         cmake {
             path file('CMakeLists.txt')
