@@ -32,7 +32,14 @@ jobs:
 
       - name: Build release APK
         run: ./gradlew assembleRelease --no-daemon
-
+        
+      - name: Upload unsigned APK artifact on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-release-apk
+          path: app/build/outputs/apk/release/*.apk
+       
       - name: Decode signing keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -61,7 +68,7 @@ jobs:
           "$ZIPALIGN" -p -f 4 "$UNSIGNED_APK" "$ALIGNED_APK"
           "$APKSIGNER" sign \
             --ks "$RUNNER_TEMP/keystore/signing.keystore" \
-            --ks-key-pass env:KEY_PASSWORD \
+            --key-pass env:KEY_PASSWORD \
             --ks-pass env:KEYSTORE_PASSWORD \
             --ks-key-alias "$KEY_ALIAS" \
             --out "$SIGNED_APK" \
